@@ -464,9 +464,10 @@ end
 -- ---------------------------------------------------------------------------
 local pending = false
 function R:Schedule(delay)
-  if pending then return end
+  -- Nothing is checked in combat (Evaluate returns at once); leaving combat schedules a check.
+  if pending or RL.Context.inCombat then return end
   pending = true
-  C_Timer.After(delay or 0.25, function()
+  C_Timer.After(delay or 0.5, function()
     pending = false
     R:Evaluate()
   end)

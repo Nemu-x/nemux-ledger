@@ -2599,7 +2599,16 @@ RL:On("RL_CONTEXT_CHANGED", function() UI:RefreshIfVisible("me") end)
 RL:On("RL_DEATHS_UPDATED", function() UI:RefreshIfVisible("deaths") end)
 RL:On("SKILL_LINES_CHANGED", function() UI:RefreshIfVisible("me") end)
 RL:On("UPDATE_EXHAUSTION", function() UI:RefreshIfVisible("me") end)
-RL:On("RL_GUILD_UPDATED", function() UI:RefreshIfVisible("guild"); UI:RefreshIfVisible("profs") end)
+-- Fires on every guild addon message (dozens at login): redraw at most twice a second.
+local guildRefreshPending = false
+RL:On("RL_GUILD_UPDATED", function()
+  if guildRefreshPending or not (win and win:IsShown()) then return end
+  guildRefreshPending = true
+  C_Timer.After(0.5, function()
+    guildRefreshPending = false
+    UI:RefreshIfVisible("guild"); UI:RefreshIfVisible("profs")
+  end)
+end)
 RL:On("RL_RECIPES_UPDATED", function() UI:RefreshIfVisible("profs") end)
 RL:On("RL_COOLDOWNS_UPDATED", function() UI:RefreshIfVisible("profs") end)
 RL:On("RL_ASSIGN_UPDATED", function() UI:RefreshIfVisible("raids") end)

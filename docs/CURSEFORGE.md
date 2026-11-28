@@ -15,7 +15,7 @@ It is useful on its own and gets better with every guild mate who installs it. E
 
 **Professions and crafting**
 - **Guild crafters:** every profession in the guild with its members, offline ones included, with their real skill.
-- **Recipe books:** click a crafter to browse their recipes, laid out like the game's profession window, even while they are offline. Each recipe shows its reagents, what is in your bags and bank, and an approximate cost (with Auctionator or another addon that provides its price API).
+- **Recipe books:** click a crafter to browse their recipes, laid out like the game's profession window, even while they are offline. Each recipe shows its reagents, what is in your bags and bank, and an approximate cost (with Auctionator or TradeSkillMaster).
 - **Crafting requests:** press **Request** on a recipe. The crafter gets it, even if they log in later, and can accept, decline or mark it done. You see each step in chat. The craft and the trade still happen in the game, by hand.
 - **Profession cooldowns:** Mooncloth, transmutes and the Salt Shaker for all your characters and your guild mates, with a "ready again" note in chat.
 - **Recipe search:** "who can craft Silver Rod?"
@@ -26,6 +26,7 @@ It is useful on its own and gets better with every guild mate who installs it. E
 - **Guild first kills and speed records**, announced in chat.
 - **Attendance:** raid nights per guild member over the last 30, 60 or 90 days.
 - **Ready check:** members with Nemux Ledger report their food, flask, elixir, weapon buff and potions when a ready check starts.
+- **Buff assignments:** priests give Power Infusion, druids give Innervate. The mage asks with one macro, which can cast Arcane Power in the same press. The priest gets a countdown to **NOW** with a sound, and casts on the right player with one key, without targeting.
 
 **Guild**
 - The roster with level, zone and rank.
@@ -60,7 +61,9 @@ It is useful on its own and gets better with every guild mate who installs it. E
 - `/rq profs`: professions and guild crafters
 - `/rq orders`: crafting requests
 - `/rq cd`: profession cooldowns
-- `/rq raids`: raid history, attendance and the ready check
+- `/rq raids`: raid history, attendance, the ready check and buff assignments
+- `/rq assign pi <name>`: you give Power Infusion to that player (`inn` for Innervate)
+- `/rq pi`: ask your priest for Power Infusion
 - `/rq profile <name>`: a guild member's profile
 - `/rq recipes <name>`: search recipes
 - `/rq loot <player>`: the loot log
@@ -75,11 +78,12 @@ Nemux Ledger talks only to guild mates who run it. It uses hidden addon messages
 - your profession cooldown timers;
 - your feats and your honorable kill count;
 - crafting requests you make or answer;
+- your buff assignments (who you give Power Infusion or Innervate to) and requests for them;
 - guild chronicle events your client saw (for example a guild first kill).
 
 During a ready check it sends your own consumable status (food, flask, elixir, weapon buff, potions) to your group. Only guild mates' reports are shown.
 
-It never sends chat text, gold, items or anything from other addons. Everything it receives is checked against strict formats and only ever shown as text. Nothing received is run as code.
+It never sends chat text, gold, items or anything from other addons. The one exception: when you ask for a buff (`/rq pi`) while the game blocks addon messages in a boss fight, it whispers your giver "[Nemux] Power Infusion please now" instead. Everything it receives is checked against strict formats and only ever shown as text. Nothing received is run as code.
 
 ## Notes
 - Built for **WoW: Forever** (Interface 16001).
