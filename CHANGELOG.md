@@ -1,5 +1,14 @@
 # Nemux Ledger 0.7.1 (in progress)
 
+**Buff assignments: Power Infusion and Innervate**
+- Raids → **Assign**: priests give Power Infusion, druids give Innervate. Press **Target** to give it to your target, or type `/rq assign pi <name>`.
+- **Macro** makes a macro on your cursor. The giver's macro casts the buff on their player with one key, with no targeting. The receiver's macro asks for it. For mages it casts Arcane Power and asks in the same press.
+- When asked, the giver gets a big alert with a countdown. It shows NOW with a sound and a raid warning when the mage's Arcane Power ends, or right away.
+- If the game blocks addon messages during a boss fight, the request goes as a plain whisper instead.
+
+**Prices from TradeSkillMaster**
+- Recipe costs can come from TSM as well as Auctionator. Settings → **Prices**: Auto (Auctionator first, then TSM), Auctionator or TSM. Or type `/rq price`.
+
 **Fixes**
 - Battlegrounds: Lua errors after buffs changed are gone. The game hides aura data there, and the addon compared it before checking. Weapon buffs and buff durations are now checked the same way.
 - Boss fights and battlegrounds: hidden boss names, results and zone names are no longer compared or saved.

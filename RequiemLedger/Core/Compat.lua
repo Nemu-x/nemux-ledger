@@ -121,10 +121,12 @@ function Compat.SpellIcon(spellID)
   return nil
 end
 
--- Approximate price of one item, from Auctionator's public API (also answered
--- by NaowhForever when Auctionator itself is not installed). Copper, source
--- ("vendor" | "AH"), age of the AH price in days (or nil). nil when unknown.
-function Compat.Price(itemID)
+-- Approximate price of one item. Copper, source ("vendor" | "AH"), age of the
+-- AH price in days (or nil). nil when unknown.
+--   Auctionator's public API (also answered by NaowhForever without Auctionator)
+--   TradeSkillMaster's TSM_API (custom price sources)
+-- Settings choose one, or "auto": Auctionator first, then TSM.
+local function auctionatorPrice(itemID)
   local api = type(Auctionator) == "table" and type(Auctionator.API) == "table" and Auctionator.API.v1
   if type(api) ~= "table" then return nil end
   local function call(name)
@@ -139,6 +141,40 @@ function Compat.Price(itemID)
   local ah = call("GetAuctionPriceByItemID")
   if ah then return ah, "AH", call("GetAuctionAgeByItemID") end
   return nil
+end
+
+local function tsmPrice(itemID)
+  local api = type(TSM_API) == "table" and TSM_API.GetCustomPriceValue
+  if type(api) ~= "function" then return nil end
+  local item = "i:" .. itemID
+  local function call(source)
+    local ok, v = pcall(api, source, item)
+    if ok and type(v) == "number" and v > 0 and not Compat.IsSecret(v) then return v end
+    return nil
+  end
+  local vendor = call("VendorBuy")
+  if vendor then return vendor, "vendor", nil end
+  local ah = call("DBMinBuyout") or call("DBMarket")
+  if ah then return ah, "AH", nil end
+  return nil
+end
+
+Compat.PRICE_SOURCES = { "auto", "auctionator", "tsm" }
+Compat.PRICE_LABEL = { auto = "Auto (Auctionator, then TSM)", auctionator = "Auctionator", tsm = "TradeSkillMaster" }
+
+-- Which price addons are loaded: { auctionator = bool, tsm = bool }
+function Compat.PriceAddons()
+  local api = type(Auctionator) == "table" and type(Auctionator.API) == "table" and Auctionator.API.v1
+  return { auctionator = type(api) == "table", tsm = type(TSM_API) == "table" and type(TSM_API.GetCustomPriceValue) == "function" }
+end
+
+function Compat.Price(itemID)
+  local src = RL.db and RL.db.priceSource or "auto"
+  if src == "tsm" then return tsmPrice(itemID) end
+  if src == "auctionator" then return auctionatorPrice(itemID) end
+  local v, kind, age = auctionatorPrice(itemID)
+  if v then return v, kind, age end
+  return tsmPrice(itemID)
 end
 
 -- 12345 copper -> "1g 23s 45c" (short: no copper above 1 gold).

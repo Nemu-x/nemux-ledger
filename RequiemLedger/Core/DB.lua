@@ -38,6 +38,8 @@ local CHAR_DEFAULTS = {
   guild = { showOffline = false },
   dings = { alerts = true, milestonesOnly = false },
   cooldowns = { notify = true }, -- "Mooncloth is ready again" in chat
+  assign = {},               -- [kind] = "Target-Realm": the buffs I give (Modules/Assign.lua)
+  assignAlert = { point = nil }, -- where the "Power Infusion -> X" alert sits
   shareHintTold = {},        -- [skillLine] = true: "open this profession once" was said (only ever once)
   tracker = { recipes = {}, hidden = false, point = nil },
   lootWeekOnly = false,      -- Loot tab filter -- [recipeID] = crafts wanted -- guild level-up lines in chat
@@ -67,6 +69,8 @@ local ACCOUNT_DEFAULTS = {
   chronicleDeaths = 0, -- last guild death milestone recorded
   rosterSeen = {},   -- [Name-Realm] = true: members at the last roster scan (joins / leaves)
   errors = {},       -- last Lua errors from handlers, for /rq report: { msg, event, ts, n, where, v }
+  priceSource = "auto", -- "auto" | "auctionator" | "tsm" (Core/Compat.lua)
+  assign = {},       -- [Name-Realm] = { at, list = { [kind] = "Target-Realm" } }: who buffs whom (Modules/Assign.lua)
   theme = "requiem", -- window colours (UI/Theme.lua), the same on all characters
   orders = {},       -- crafting requests: [id] = { id, recipe, qty, mats, status, upd, from, to }
   guildCDs = {},     -- [Name-Realm] = { at, list = { [recipeID | "i<itemID>"] = readyAt } }

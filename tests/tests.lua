@@ -1477,6 +1477,140 @@ test("'open your profession once' is said once per profession, never again", fun
   C_TradeSkillUI.OpenTradeSkill = hadOpen
 end)
 
+test("assign: a priest gives Power Infusion to a mage; the mage asks; the priest gets NOW", function()
+  local As = RL.Assign
+  local hadClass = UnitClass
+  UnitClass = function() return "Priest", "PRIEST" end
+  RL.Guild:ScanRoster()
+
+  -- The priest (me) assigns the mage by name, any case, first name only.
+  eq(As:FindMember("friend"), "Friend-Forever")
+  eq(As:FindMember("nobody"), nil)
+  SlashCmdList.REQUIEMLEDGER("assign pi friend")
+  eq(RL.charDB.assign.pi, "Friend-Forever")
+  eq(As:Message(), "B|1|" .. RL.version .. "|a|pi:Friend-Forever")
+  assert(_G.NemuxPI, "the secure button exists")
+  eq(_G.NemuxPI.unit, "Friend", "not in a group: by name")
+  assert(As:MacroBody("pi", "give"):find("/click NemuxPI", 1, true))
+  SlashCmdList.REQUIEMLEDGER("assign inn friend")              -- not a druid
+  eq(RL.charDB.assign.inn, nil)
+
+  -- The mage asks: a countdown, then NOW with a sound and a raid warning.
+  __sent = {}
+  eq(As.OnMessage("Friend-Forever", "Friend", "WHISPER", "B|1|0.7.0|r|pi|12"), "0.7.0")
+  assert(As.alert and As.alert.kind == "pi", "alert up")
+  local ack = __sent[#__sent]
+  eq(ack.msg, "B|1|" .. RL.version .. "|k|pi"); eq(ack.channel, "WHISPER"); eq(ack.target, "Friend")
+  local notices = #__notices
+  __advance(5); As:Tick()
+  eq(#__notices, notices, "not yet")
+  __advance(8); As:Tick()
+  eq(#__notices, notices + 1, "NOW")
+  assert(__notices[#__notices]:find("Power Infusion > Friend", 1, true), __notices[#__notices])
+  __advance(1); As:Tick()
+  eq(#__notices, notices + 1, "once")
+  __fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 10060)    -- I cast it: the alert goes
+  eq(As.alert, nil)
+
+  -- Only from the player I give it to; bad messages are dropped.
+  eq(As.OnMessage("Sleepy-Forever", "Sleepy", "WHISPER", "B|1|0.7.0|r|pi|0"), "0.7.0")
+  eq(As.alert, nil, "not my mage")
+  eq(As.OnMessage("Friend-Forever", "Friend", "WHISPER", "B|1|0.7.0|r|pi|999"), nil)
+  eq(As.OnMessage("Friend-Forever", "Friend", "WHISPER", "B|1|0.7.0|r|xx|1"), nil)
+
+  -- The plain whisper (addon messages blocked in a boss fight) works too.
+  __fire("CHAT_MSG_WHISPER", "[Nemux] Power Infusion please now", "Friend-Forever")
+  assert(As.alert and As.alert.at <= GetTime(), "whisper alert, now")
+  As:Dismiss()
+
+  SlashCmdList.REQUIEMLEDGER("assign pi off")
+  eq(RL.charDB.assign.pi, nil)
+  UnitClass = hadClass
+end)
+
+test("assign: the mage side - who gives me what, asking now or after Arcane Power", function()
+  local As = RL.Assign
+  local hadClass = UnitClass
+  UnitClass = function() return "Mage", "MAGE" end
+  RL.Guild:ScanRoster()
+  local before = #__chat
+  eq(As.OnMessage("Friend-Forever", "Friend", "GUILD", "B|1|0.7.0|a|pi:Tester Ironside-CAMWOWEU4Realm8PvP"), "0.7.0")
+  assert(__chat[#__chat]:find("gives you Power Infusion", 1, true), __chat[#__chat])
+  eq(#__chat, before + 1)
+  As.OnMessage("Friend-Forever", "Friend", "GUILD", "B|1|0.7.0|a|pi:Tester Ironside-CAMWOWEU4Realm8PvP")
+  eq(#__chat, before + 1, "told once")
+  eq(#As:Givers("pi"), 1)
+  eq(As.OnMessage("Friend-Forever", "Friend", "GUILD", "B|1|0.7.0|a|pi:A|B"), nil)
+
+  local rows = As:Rows()
+  eq(rows[1].section, "FOR YOU"); eq(rows[2].role, "get"); eq(rows[2].giver, "Friend-Forever")
+  RL.UI:ShowView("raids", "assign")
+  assert(As:MacroBody("pi", "get"):find("/cast Spell 12042\n/rq pi ap", 1, true), As:MacroBody("pi", "get"))
+
+  -- Asking with no Arcane Power: now.
+  __sent = {}
+  SlashCmdList.REQUIEMLEDGER("pi")
+  eq(__sent[1].msg, "B|1|" .. RL.version .. "|r|pi|0"); eq(__sent[1].target, "Friend")
+  SlashCmdList.REQUIEMLEDGER("pi")
+  eq(#__sent, 1, "a spammed macro asks once")
+
+  -- Arcane Power up with 9 s left: "in 9".
+  __advance(3)
+  __P.buffs = { { spellId = 12042, name = "Arcane Power", duration = 15, expirationTime = GetTime() + 9 } }
+  SlashCmdList.REQUIEMLEDGER("pi")
+  eq(__sent[#__sent].msg, "B|1|" .. RL.version .. "|r|pi|9")
+
+  -- The macro casts it and asks; the buff is hidden in combat, the cooldown says it went off.
+  __advance(3)
+  __P.buffs, __P.secret = {}, true
+  C_Spell.GetSpellCooldown = function(id) if id == 12042 then return { startTime = GetTime(), duration = 180 } end end
+  SlashCmdList.REQUIEMLEDGER("pi ap")
+  __advance(0.5); __runTimers()
+  eq(__sent[#__sent].msg, "B|1|" .. RL.version .. "|r|pi|15")
+
+  -- Addon messages blocked: a plain whisper instead.
+  __advance(3)
+  local said = {}
+  C_ChatInfo.SendChatMessage = function(text, chan, _, target) said[#said + 1] = { text, chan, target } end
+  __G.lockdown = true
+  SlashCmdList.REQUIEMLEDGER("pi 5")
+  __G.lockdown = false
+  eq(said[1][1], "[Nemux] Power Infusion please in 5s"); eq(said[1][2], "WHISPER"); eq(said[1][3], "Friend")
+
+  -- The giver's "got it".
+  eq(As.OnMessage("Friend-Forever", "Friend", "WHISPER", "B|1|0.7.0|k|pi"), "0.7.0")
+  assert(__chat[#__chat]:find("Friend got your Power Infusion request", 1, true))
+
+  -- Nobody gives me Innervate.
+  SlashCmdList.REQUIEMLEDGER("inn")
+  assert(__chat[#__chat]:find("No one gives you Innervate", 1, true), __chat[#__chat])
+
+  C_ChatInfo.SendChatMessage, C_Spell.GetSpellCooldown, __P.secret = nil, nil, false
+  __P.buffs = {}
+  RL.db.assign["Friend-Forever"] = nil
+  UnitClass = hadClass
+end)
+
+test("prices: TSM when Auctionator is missing, or when chosen", function()
+  local C = RL.Compat
+  local hadA, hadT = Auctionator, TSM_API
+  Auctionator = nil
+  TSM_API = { GetCustomPriceValue = function(src, item)
+    if item ~= "i:2589" then return nil end
+    if src == "DBMinBuyout" then return 1234 end
+  end }
+  local v, kind = C.Price(2589)
+  eq(v, 1234); eq(kind, "AH")
+  Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function() return 999 end } } }
+  eq((C.Price(2589)), 999, "auto: Auctionator first")
+  SlashCmdList.REQUIEMLEDGER("price tsm")
+  eq(RL.db.priceSource, "tsm")
+  eq((C.Price(2589)), 1234)
+  RL.UI:Show("settings")
+  SlashCmdList.REQUIEMLEDGER("price auto")
+  Auctionator, TSM_API = hadA, hadT
+end)
+
 test("battleground: secret aura data is skipped, never compared", function()
   local S = __SECRET
   local hadLearn = RL.db.learn.enabled

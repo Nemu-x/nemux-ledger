@@ -32,6 +32,7 @@ Modules\Recipes.lua
 Modules\Cooldowns.lua
 Modules\Orders.lua
 Modules\Raids.lua
+Modules\Assign.lua
 Modules\Chronicle.lua
 Modules\Profiles.lua
 Modules\Demo.lua

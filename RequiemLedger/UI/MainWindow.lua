@@ -447,8 +447,8 @@ local function guildRow(p, i)
   col("zone", 160, "muted")
   col("rank", 104, "muted")
   col("ledger", 126)
-  -- Request actions (Orders view): two small buttons in the last column.
-  for k = 1, 2 do
+  -- Row actions (Orders, Assign): small buttons in the last columns.
+  for k = 1, 3 do
     local b = T.Button(row, "", 58, 18, function(self)
       local a = self.action
       if a then a.fn(); UI:Refresh() end
@@ -456,6 +456,13 @@ local function guildRow(p, i)
     b:SetPoint("LEFT", GCOL.ledger + (k - 1) * 62, 0)
     b:Hide()
     row["act" .. k] = b
+  end
+  function row:PlaceActs(x)
+    for k = 1, 3 do
+      local b = self["act" .. k]
+      b:ClearAllPoints()
+      b:SetPoint("LEFT", x + (k - 1) * 62, 0)
+    end
   end
   row:SetScript("OnClick", function(self)
     if p.view == "members" and self.data and self.data.name then return UI.ShowProfile(self.data.name) end
@@ -847,7 +854,7 @@ local function refreshGuild(p)
   local isOrders = p.view == "orders"
   p.search:SetShown(isRecipes and IsInGuild())
   for _, row in ipairs(p.rows) do
-    row.act1:Hide(); row.act2:Hide()
+    row.act1:Hide(); row.act2:Hide(); row.act3:Hide()
     row.name:SetWidth((isRecipes or isCD or isOrders) and 196 or 154)
     row.rank:SetWidth(isRecipes and 236 or 104)
   end
@@ -1509,7 +1516,7 @@ local READY_LABEL = { food = "Food", flask = "Flask", elixir = "Elixir", weapon 
 local READY_COLOR = { o = "ok", s = "warn", m = "bad", u = "muted" }
 
 local function buildRaids(p)
-  buildList(p, { { "history", "History" }, { "attendance", "Attendance" }, { "ready", "Ready check" } }, 0, GUILD_ROWS)
+  buildList(p, { { "history", "History" }, { "attendance", "Attendance" }, { "ready", "Ready check" }, { "assign", "Assign" } }, 0, GUILD_ROWS)
   p.days = 30
   p.daysBtn = T.Button(p, "30 days", 70, 20, function()
     p.days = p.days == 30 and 60 or (p.days == 60 and 90 or 30)
@@ -1517,7 +1524,7 @@ local function buildRaids(p)
     UI:Refresh()
   end)
   p.daysBtn:SetPoint("RIGHT", p.viewBtns[#p.viewBtns], "LEFT", -10, 0)
-  p.sub:SetWidth(200) -- stays left of the buttons
+  p.sub:SetWidth(166) -- stays left of the buttons
   p.sub:SetWordWrap(false)
 end
 
@@ -1544,11 +1551,77 @@ local function sessionTip(s)
   end
 end
 
+-- One row of Raids > Assign (see RL.Assign:Rows).
+local function assignTip(d)
+  return function(owner)
+    local As, m, inf = RL.Assign, T.c.muted, T.c.info
+    local k = As.KINDS[d.kind]
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(k.name, T.c.silver[1], T.c.silver[2], T.c.silver[3])
+    if d.role == "give" then
+      GameTooltip:AddLine("Target: you give it to your target. Clear: no one.", m[1], m[2], m[3], true)
+      GameTooltip:AddLine("Macro: casts " .. k.name .. " on them with one key, no targeting (/click " .. k.button .. ").", m[1], m[2], m[3], true)
+      GameTooltip:AddLine("When they ask, a big alert counts down to NOW with a sound.", inf[1], inf[2], inf[3], true)
+    elseif d.role == "get" then
+      GameTooltip:AddLine("Ask now: tells " .. RL.Guild.Short(d.giver) .. " to cast it now (or when your "
+        .. (k.trigger and k.trigger.name or "buff") .. " ends).", m[1], m[2], m[3], true)
+      GameTooltip:AddLine("Macro: " .. As:MacroBody(d.kind, "get"):gsub("\n", "  ;  "), m[1], m[2], m[3], true)
+    end
+    GameTooltip:Show()
+  end
+end
+
+function UI.AssignRow(row, d)
+  local As, G = RL.Assign, RL.Guild
+  local function who(name, classFile, online)
+    if not name then return T.Color("no one", "muted") end
+    if G:IsMe(name) then return T.Color("you", "ok") end
+    local m = G.byName[name]
+    local s = G.Short(name)
+    s = s:match("^(%S+)") or s
+    if online == false or (m and not m.online) then return T.Color(s, "muted") end
+    return T.ClassColored(s, classFile or (m and m.classFile))
+  end
+  local function act(k, label, fn)
+    local b = row["act" .. k]
+    b.action = { fn = fn }
+    b:SetLabel(label)
+    b:Show()
+  end
+  row:SetAlpha(1)
+  if d.section then
+    row.data = {}
+    row.name:SetText(T.Color(d.section, "bronze"))
+    return
+  end
+  local k = As.KINDS[d.kind]
+  local icon = RL.Compat.SpellIcon(k.spell)
+  row.name:SetText((icon and ("|T" .. icon .. ":14:14|t ") or "") .. k.name)
+  row.data = { tip = assignTip(d) }
+  if d.role == "give" then
+    row.zone:SetText(T.Color("to  ", "muted") .. who(d.target))
+    act(1, "Target", function()
+      local name = As:FindMember("target")
+      if name then As:Set(d.kind, name) else RL:Print("Target a guild member first.") end
+    end)
+    if d.target then act(2, "Clear", function() As:Set(d.kind, nil) end) end
+    act(3, "Macro", function() As:MakeMacro(d.kind, "give") end)
+  elseif d.role == "get" then
+    row.zone:SetText(T.Color("from  ", "muted") .. who(d.giver, d.classFile, d.online))
+    act(1, "Ask now", function() As:Request(d.kind) end)
+    act(2, "Macro", function() As:MakeMacro(d.kind, "get") end)
+  else
+    row.zone:SetText(who(d.giver, d.classFile, d.online) .. T.Color("  >  ", "muted") .. who(d.target))
+    row:SetAlpha(d.online and 1 or 0.6)
+  end
+end
+
 local function refreshRaids(p)
   local Rd = RL.Raids
   for _, row in ipairs(p.rows) do
     row:Hide(); row.data = nil
-    row.act1:Hide(); row.act2:Hide()
+    row.act1:Hide(); row.act2:Hide(); row.act3:Hide()
+    row:PlaceActs(p.view == "assign" and GCOL.rank or GCOL.ledger)
     row.name:SetWidth(196)
     row.zone:SetWidth(160)
   end
@@ -1578,6 +1651,11 @@ local function refreshRaids(p)
     list = rows
     p.note:SetText(string.format("%d raid nights in the last %d days, as seen by your client.", total, p.days))
     p.empty:SetText("No raid nights in this period yet.")
+  elseif p.view == "assign" then
+    setHeaders(p, { name = "SPELL", zone = "WHO" })
+    list = RL.Assign:Rows()
+    p.note:SetText("Givers cast with their macro; the player who gets it asks with theirs. Both need Nemux Ledger.")
+    p.empty:SetText("No assignments yet.\nPriests give Power Infusion, druids Innervate: assign yourself here or with /rq assign pi <name>.")
   else
     setHeaders(p, { name = "MEMBER", zone = "FOOD  ·  FLASK  ·  ELIXIR  ·  WEAPON  ·  POTS" })
     list = Rd:ReadyRows()
@@ -1603,6 +1681,8 @@ local function refreshRaids(p)
         row.zone:SetText(string.format("%s%d killed%s", "", d.kills, d.wipes > 0 and T.Color("  ·  " .. d.wipes .. " wipes", "muted") or ""))
         row.rank:SetText(RL.Raids.Duration((d.stop or math.floor(GetServerTime())) - d.start))
         row.ledger:SetText(d.deaths > 0 and T.Color(d.deaths, "bad") or T.Color("0", "muted"))
+      elseif p.view == "assign" then
+        UI.AssignRow(row, d)
       elseif p.view == "attendance" then
         row.data = { profile = d.key }
         row.name:SetText(d.me and T.Color("you", "ok") or (d.online and T.ClassColored(d.name, d.classFile) or T.Color(d.name, "muted")))
@@ -1775,8 +1855,17 @@ local function buildSettings(p)
   local test = Button(p, "Test reminder", w, function() RL.Readiness:TestReminder() end)
   test:SetPoint("TOPLEFT", x, -292)
 
+  p.priceBtn = Button(p, "", w, function()
+    local list, cur = RL.Compat.PRICE_SOURCES, RL.db.priceSource
+    local nextId = list[1]
+    for i, id in ipairs(list) do if id == cur then nextId = list[i + 1] or list[1] end end
+    RL.db.priceSource = nextId
+    UI:Refresh()
+  end)
+  p.priceBtn:SetPoint("TOPLEFT", x, -326)
+
   local help = T.Text(p, 10, "muted")
-  help:SetPoint("TOPLEFT", x, -324)
+  help:SetPoint("TOPLEFT", x, -356)
   help:SetWidth(w)
   help:SetText("Right-click the HUD to snooze it for 15 minutes. /rq help lists all commands.")
 end
@@ -1790,6 +1879,8 @@ local function refreshSettings(p)
   local th = T.ThemeById(RL.db.theme)
   p.themeBtn:SetLabel("Theme: " .. th.name)
   p.themeNote:SetText(th.desc)
+  local src = RL.db.priceSource
+  p.priceBtn:SetLabel("Prices: " .. (src == "auto" and "Auto" or (RL.Compat.PRICE_LABEL[src] or "?")))
 end
 
 -- ---------------------------------------------------------------------------
@@ -2508,6 +2599,7 @@ RL:On("UPDATE_EXHAUSTION", function() UI:RefreshIfVisible("me") end)
 RL:On("RL_GUILD_UPDATED", function() UI:RefreshIfVisible("guild"); UI:RefreshIfVisible("profs") end)
 RL:On("RL_RECIPES_UPDATED", function() UI:RefreshIfVisible("profs") end)
 RL:On("RL_COOLDOWNS_UPDATED", function() UI:RefreshIfVisible("profs") end)
+RL:On("RL_ASSIGN_UPDATED", function() UI:RefreshIfVisible("raids") end)
 RL:On("RL_ORDERS_UPDATED", function() UI:RefreshIfVisible("profs") end)
 RL:On("RL_PROFLINKS_UPDATED", function() UI:RefreshIfVisible("profs") end)
 local bookRefreshPending = false
