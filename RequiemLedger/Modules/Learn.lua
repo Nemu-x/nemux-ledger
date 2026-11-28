@@ -23,8 +23,10 @@ end
 -- Only while learn mode is on (/rq learn on): normal players never run this.
 local function onAura(unit, info)
   if not RL.db.learn.enabled then return end
-  if unit ~= "player" or type(info) ~= "table" or not info.addedAuras then return end
-  for _, aura in ipairs(info.addedAuras) do
+  if Compat.IsSecret(unit) or unit ~= "player" or type(info) ~= "table" then return end
+  local added = info.addedAuras
+  if Compat.IsSecret(added) or type(added) ~= "table" then return end -- the whole list can be hidden (seen in game)
+  for _, aura in ipairs(added) do
     -- Battlegrounds and combat hide aura data (secret values): check before comparing anything.
     if type(aura) == "table" and not Compat.IsSecret(aura.isHelpful)
       and not Compat.IsSecret(aura.spellId) and not Compat.IsSecret(aura.name) and not Compat.IsSecret(aura.duration)

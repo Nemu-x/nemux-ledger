@@ -1621,6 +1621,8 @@ test("battleground: secret aura data is skipped, never compared", function()
     { isHelpful = true, spellId = 23, name = "Real", duration = S },
   } })
   eq(#RL.db.learn.log, before, "nothing logged")
+  RL:Fire("UNIT_AURA", "player", { addedAuras = S })           -- 0.6.2 in game: the whole list was secret
+  eq(#RL.db.errors, 0)
   __P.buffs = { { spellId = 1, name = "x", duration = S, expirationTime = 0 } }
   eq(RL.Compat.GetPlayerBuffs(), nil, "hidden")
   __P.buffs = {}
