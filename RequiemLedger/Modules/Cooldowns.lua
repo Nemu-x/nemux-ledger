@@ -16,6 +16,8 @@ local Compat = RL.Compat
 local PROTO = "1"
 local MAX_KEYS = 12
 local FAR = 30 * 86400 -- no profession cooldown is longer than this
+local MIN_CD = 3600     -- shorter ones are the global cooldown or a cast, not a profession cooldown
+local CD_VERSION = 2    -- bump to forget recipes found by an older, looser Discover
 
 -- Known cooldown recipes: [spellID] = skill line.
 CD.RECIPES = {
@@ -80,6 +82,11 @@ local function knowsRecipe(id)
   return false
 end
 
+local function isCooldownKey(k)
+  if type(k) == "string" then return CD.ITEMS[tonumber(k:match("^i(%d+)$") or "")] ~= nil end
+  return CD.RECIPES[k] ~= nil or RL.db.cdRecipes[k] ~= nil
+end
+
 -- Every recipe that has a cooldown (known list + ones seen in game).
 local function allRecipes()
   local out = {}
@@ -141,7 +148,7 @@ function CD:Discover()
       for id in pairs(rec.ids) do
         if not CD.RECIPES[id] and not RL.db.cdRecipes[id] then
           local ok, s = pcall(C_TradeSkillUI.GetRecipeCooldown, id)
-          if ok and num(s) and s > 0 and s <= FAR then
+          if ok and num(s) and s >= MIN_CD and s <= FAR then
             RL.db.cdRecipes[id] = line
             found = true
           end
@@ -194,6 +201,7 @@ end
 -- ---------------------------------------------------------------------------
 function CD:Rows()
   local G = RL.Guild
+  local now = GetServerTime()
   local rows, seen = {}, {}
   local myGuid = UnitGUID("player")
   for guid, rec in pairs(RL.db.chars) do
@@ -212,12 +220,12 @@ function CD:Rows()
     local myAlt = row and row.guid and RL.db.chars[row.guid] ~= nil -- already listed above
     if not G:IsMe(who) and not myAlt and not seen[short] and type(rec) == "table" and type(rec.list) == "table" then
       for k, v in pairs(rec.list) do
-        rows[#rows + 1] = { key = k, name = self:Name(k), who = short, classFile = row and row.classFile,
-          online = row and row.online or false, readyAt = v, at = rec.at }
+        -- 0.7.0 shared every recipe it wrongly took for a cooldown one, as "ready".
+        if v > now or isCooldownKey(k) then rows[#rows + 1] = { key = k, name = self:Name(k), who = short, classFile = row and row.classFile,
+          online = row and row.online or false, readyAt = v, at = rec.at } end
       end
     end
   end
-  local now = GetServerTime()
   table.sort(rows, function(a, b)
     local ra, rb = math.max(a.readyAt - now, 0), math.max(b.readyAt - now, 0)
     if ra ~= rb then return ra < rb end
@@ -280,6 +288,15 @@ end
 -- ---------------------------------------------------------------------------
 function CD:Init()
   RL.Guild.handlers.T = CD.OnMessage
+  if RL.db.cdRecipesVer ~= CD_VERSION then
+    -- 0.7.0 took any recipe on the global cooldown for a cooldown recipe.
+    RL.db.cdRecipes, RL.db.cdRecipesVer = {}, CD_VERSION
+    for _, rec in pairs(RL.db.chars) do
+      if type(rec) == "table" and type(rec.cds) == "table" then
+        for k in pairs(rec.cds) do if not isCooldownKey(k) then rec.cds[k] = nil end end
+      end
+    end
+  end
 end
 
 local function tick()

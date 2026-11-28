@@ -1149,6 +1149,17 @@ test("cooldowns: my Mooncloth is read, shared, announced when ready; guild mates
   CD:Scan()
   eq(me.cds[18560], 0)
 
+  -- The global cooldown after a craft is not a profession cooldown.
+  C_TradeSkillUI.GetRecipeCooldown = function() return 1.5 end
+  CD:Discover()
+  eq(RL.db.cdRecipes[3915], nil, "GCD ignored")
+
+  -- A guild mate on 0.7.0 shares wrongly found recipes as ready: hidden.
+  CD.OnMessage("Friend-Forever", "Friend", "GUILD", "T|1|0.7.0|17187:0,7421:0")
+  local shown = {}
+  for _, r in ipairs(CD:Rows()) do shown[r.key] = true end
+  assert(shown[17187] and not shown[7421], "junk hidden")
+
   -- Forever adds a new cooldown recipe: seen in the profession window.
   C_TradeSkillUI.GetRecipeCooldown = function(id) if id == 3915 then return 7200 end return 0 end
   CD:Discover()
@@ -1159,6 +1170,21 @@ test("cooldowns: my Mooncloth is read, shared, announced when ready; guild mates
   C_TradeSkillUI.GetRecipeCooldown, C_Spell.GetSpellCooldown = nil, nil
   RL.db.cdRecipes[3915], RL.db.guildCDs["Friend-Forever"], me.cds = nil, nil, nil
   RL.charDB.recipes[197] = savedRecipes
+end)
+
+test("cooldowns: recipes wrongly found by 0.7.0 are forgotten once", function()
+  local CD = RL.Cooldowns
+  local me = RL.DB:Me()
+  RL.db.cdRecipes[7421], RL.db.cdRecipesVer = 333, nil
+  me.cds = { [7421] = 0, [18560] = 0 }
+  CD:Init()
+  eq(RL.db.cdRecipes[7421], nil)
+  eq(me.cds[7421], nil)
+  eq(me.cds[18560], 0, "real cooldowns kept")
+  RL.db.cdRecipes[7421] = 333
+  CD:Init()
+  eq(RL.db.cdRecipes[7421], 333, "only once")
+  RL.db.cdRecipes[7421], me.cds = nil, nil
 end)
 
 local function sentOf(kind)
