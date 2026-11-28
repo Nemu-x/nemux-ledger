@@ -20,11 +20,15 @@ local function addRecent(aura)
   while #recent > MAX_RECENT do table.remove(recent) end
 end
 
+-- Only while learn mode is on (/rq learn on): normal players never run this.
 local function onAura(unit, info)
+  if not RL.db.learn.enabled then return end
   if unit ~= "player" or type(info) ~= "table" or not info.addedAuras then return end
   for _, aura in ipairs(info.addedAuras) do
-    if aura.isHelpful ~= false
-      and not Compat.IsSecret(aura.spellId) and not Compat.IsSecret(aura.name) and not Compat.IsSecret(aura.duration) then
+    -- Battlegrounds and combat hide aura data (secret values): check before comparing anything.
+    if type(aura) == "table" and not Compat.IsSecret(aura.isHelpful)
+      and not Compat.IsSecret(aura.spellId) and not Compat.IsSecret(aura.name) and not Compat.IsSecret(aura.duration)
+      and aura.isHelpful ~= false then
       addRecent(aura)
       if RL.db.learn.enabled then
         local log = RL.db.learn.log
@@ -48,6 +52,10 @@ function L:Mark(category)
     if GetTime() - a.at <= 180 and (a.duration or 0) >= 60 then pick = a; break end
   end
   if not pick then
+    if not RL.db.learn.enabled then
+      RL:Print("Learn mode is off. Type /rq learn on, get the buff, then /rq learn %s again.", category)
+      return
+    end
     RL:Print("No new buff in the last 3 minutes. Eat or drink first, wait for the buff, then try again.")
     return
   end

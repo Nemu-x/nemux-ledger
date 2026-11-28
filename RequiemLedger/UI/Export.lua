@@ -19,6 +19,17 @@ local function lines()
     tostring(RL.Context.resting), tostring(IsInGuild()))
   add("buffs readable %s, auras secret %s", tostring(not RL.Readiness.restricted), tostring(Compat.AurasRestricted()))
 
+  local errs = RL.db.errors or {}
+  if #errs > 0 then
+    add("")
+    add("[errors]")
+    for i = 1, math.min(#errs, 10) do
+      local e = errs[i]
+      add("%s x%d %s v%s in %s: %s", date("%m-%d %H:%M", e.ts or 0), e.n or 1, tostring(e.event), tostring(e.v),
+        tostring(e.where), tostring(e.msg))
+    end
+  end
+
   add("")
   add("[checks]")
   for _, check in ipairs(RL.Data.CHECKS) do

@@ -119,10 +119,10 @@ function D:OnPlayerDead()
   local entry = {
     id = RL.DB:NextEventId(),
     ts = GetServerTime(),
-    zone = GetRealZoneText() or instanceName,
+    zone = RL.Compat.Plain(GetRealZoneText()) or instanceName,
     where = where,
     instanceID = instanceID,
-    level = UnitLevel("player"),
+    level = RL.Compat.Plain(UnitLevel("player")),
     mode = RL.Context.mode,
   }
   if enc then

@@ -14,6 +14,13 @@ function Compat.IsSecret(v)
   return issecretvalue ~= nil and v ~= nil and issecretvalue(v) == true
 end
 
+-- The value, or nil when the game hides it (secret). For anything that gets
+-- compared, stored or put in a string.
+function Compat.Plain(v)
+  if Compat.IsSecret(v) then return nil end
+  return v
+end
+
 -- True when the client says player auras are currently hidden from addons.
 function Compat.AurasRestricted()
   if C_Secrets and C_Secrets.ShouldAurasBeSecret then
@@ -33,7 +40,8 @@ function Compat.GetPlayerBuffs()
     local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
     if not ok then return nil end
     if not aura then break end
-    if Compat.IsSecret(aura.spellId) or Compat.IsSecret(aura.name) or Compat.IsSecret(aura.expirationTime) then
+    if Compat.IsSecret(aura.spellId) or Compat.IsSecret(aura.name) or Compat.IsSecret(aura.expirationTime)
+      or Compat.IsSecret(aura.duration) then
       return nil
     end
     list[#list + 1] = {
@@ -291,7 +299,10 @@ end
 function Compat.WeaponEnchants()
   if not GetWeaponEnchantInfo then return nil end
   local ok, hasMain, mainExp, _, _, hasOff, offExp = pcall(GetWeaponEnchantInfo)
-  if not ok or Compat.IsSecret(hasMain) then return nil end
+  if not ok then return nil end
+  for _, v in ipairs({ hasMain, mainExp, hasOff, offExp }) do
+    if Compat.IsSecret(v) then return nil end
+  end
   return {
     main = hasMain and (mainExp or 0) / 1000 or nil,
     off = hasOff and (offExp or 0) / 1000 or nil,

@@ -42,13 +42,37 @@ function RL:On(event, fn)
   list[#list + 1] = fn
 end
 
+-- Errors in handlers: each one is shown once per session (an error on a busy
+-- event such as UNIT_AURA would otherwise flood the screen) and kept for
+-- /rq report, so testers can send it later.
+local MAX_ERRORS = 20
+local shownErrors = {}
+function RL:ReportError(err, event)
+  local msg = tostring(err)
+  local list = self.db and self.db.errors
+  if list then
+    local found
+    for _, e in ipairs(list) do if e.msg == msg then found = e end end
+    if found then
+      found.n, found.ts = (found.n or 1) + 1, math.floor(GetServerTime())
+    else
+      local where = select(2, GetInstanceInfo())
+      table.insert(list, 1, { msg = msg:sub(1, 300), event = event, ts = math.floor(GetServerTime()), n = 1, where = where, v = self.version })
+      while #list > MAX_ERRORS do table.remove(list) end
+    end
+  end
+  if shownErrors[msg] then return end
+  shownErrors[msg] = true
+  geterrorhandler()(msg)
+end
+
 -- Internal messages between modules use the same bus, prefixed with "RL_".
 function RL:Fire(event, ...)
   local list = handlers[event]
   if not list then return end
   for i = 1, #list do
     local ok, err = pcall(list[i], ...)
-    if not ok then geterrorhandler()(err) end
+    if not ok then RL:ReportError(err, event) end
   end
 end
 

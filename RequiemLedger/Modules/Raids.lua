@@ -128,7 +128,7 @@ function Rd:EncounterEnd(id, name, success)
   if not s or not num(id) then return end
   local b = boss(s, id, (not secret(name)) and name or nil)
   b.pulls = b.pulls + 1
-  local won = success == 1 or success == true
+  local won = not secret(success) and (success == 1 or success == true)
   if won then
     b.kills = b.kills + 1
     s.kills = s.kills + 1

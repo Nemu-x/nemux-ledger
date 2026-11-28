@@ -257,7 +257,7 @@ RL:On("ENCOUNTER_END", function(_, _, _, _, success)
   local f = fight
   fight = nil
   if not f then return end
-  if RL.Context:Instance() ~= "raid" then return end
+  if RL.Context:Instance() ~= "raid" or RL.Compat.IsSecret(success) then return end
   if success ~= 1 and success ~= true then
     local counts = RL.charDB.feats.counts
     counts.wipes = (tonumber(counts.wipes) or 0) + 1

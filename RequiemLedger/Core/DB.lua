@@ -66,6 +66,7 @@ local ACCOUNT_DEFAULTS = {
   chronicle = { list = {}, keys = {} }, -- guild events, newest first
   chronicleDeaths = 0, -- last guild death milestone recorded
   rosterSeen = {},   -- [Name-Realm] = true: members at the last roster scan (joins / leaves)
+  errors = {},       -- last Lua errors from handlers, for /rq report: { msg, event, ts, n, where, v }
   theme = "requiem", -- window colours (UI/Theme.lua), the same on all characters
   orders = {},       -- crafting requests: [id] = { id, recipe, qty, mats, status, upd, from, to }
   guildCDs = {},     -- [Name-Realm] = { at, list = { [recipeID | "i<itemID>"] = readyAt } }

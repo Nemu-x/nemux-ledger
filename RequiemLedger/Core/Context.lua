@@ -27,7 +27,9 @@ end
 
 -- Instance type for death records: "world", "party", "raid", "pvp", "arena", "scenario"
 function Context:Instance()
+  local P = RL.Compat.Plain
   local name, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+  name, instanceType, instanceID = P(name), P(instanceType), P(instanceID)
   if instanceType == nil or instanceType == "none" then instanceType = "world" end
   return instanceType, name, instanceID
 end
@@ -69,7 +71,9 @@ RL:On("PLAYER_REGEN_ENABLED", function()
 end)
 
 RL:On("ENCOUNTER_START", function(id, name, difficulty, size)
-  Context.encounter = { id = id, name = name, difficulty = difficulty, size = size, start = GetServerTime() }
+  -- Raids may hide these (secret values): keep only what can be stored and compared.
+  local P = RL.Compat.Plain
+  Context.encounter = { id = P(id), name = P(name), difficulty = P(difficulty), size = P(size), start = GetServerTime() }
 end)
 RL:On("ENCOUNTER_END", function()
   -- Keep it a moment longer: PLAYER_DEAD can arrive right after a wipe.

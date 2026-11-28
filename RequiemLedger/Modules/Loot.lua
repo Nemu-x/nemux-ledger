@@ -346,6 +346,7 @@ RL:On("ADDON_LOADED", function(name)
   end
 end)
 RL:On("ENCOUNTER_END", function(_, name, _, _, success)
+  if RL.Compat.IsSecret(success) or RL.Compat.IsSecret(name) then return end
   if success == 1 and type(name) == "string" then lastBoss = { name = name, ts = GetServerTime() } end
 end)
 RL:On("ITEM_DATA_LOAD_RESULT", function() RL:Fire("RL_LOOT_UPDATED") end)

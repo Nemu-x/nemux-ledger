@@ -1,3 +1,12 @@
+# Nemux Ledger 0.7.1 (in progress)
+
+**Fixes**
+- Battlegrounds: Lua errors after buffs changed are gone. The game hides aura data there, and the addon compared it before checking. Weapon buffs and buff durations are now checked the same way.
+- Boss fights and battlegrounds: hidden boss names, results and zone names are no longer compared or saved.
+- Learn mode (for testers) now does nothing at all unless you turn it on with `/rq learn on`.
+- If an error does happen, it is shown once instead of flooding the screen, and `/rq report` lists the last ones so they can be sent.
+- Cooldowns: enchants, rods and oils no longer show up as "Ready". The global cooldown after a craft was taken for a profession cooldown.
+
 # Nemux Ledger 0.7.0
 
 **Guild crafters, offline too**

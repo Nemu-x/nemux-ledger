@@ -130,7 +130,10 @@ C_TradeSkillUI = {
 __SCHEM, __SCHEM_OPEN = {}, false
 function GetRealZoneText() return "Westfall" end
 function GetBuildInfo() return "1.60.1", "70790", "Nov 3 2026", 16001 end
-function issecretvalue() return false end
+-- A stand-in for a secret value: arithmetic and comparisons on it fail, like in the client.
+local function boom() error("attempt to use a secret value", 2) end
+__SECRET = setmetatable({}, { __eq = boom, __lt = boom, __le = boom, __concat = boom, __add = boom, __sub = boom })
+function issecretvalue(v) return rawequal(v, __SECRET) end
 
 C_AddOns = { GetAddOnMetadata = function() return "0.1.0" end }
 C_Secrets = { ShouldAurasBeSecret = function() return __P.secret end }

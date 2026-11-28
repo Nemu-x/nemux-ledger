@@ -187,11 +187,18 @@ test("slash commands and window open without errors", function()
   RL.UI:Show("deaths"); RL.UI:Show("settings"); RL.UI:Show("me")
 end)
 
-test("learn: marks the newest buff as food", function()
+test("learn: off by default (nothing runs on buffs); when on, marks the newest buff as food", function()
   reset()
-  __fire("UNIT_AURA", "player", { addedAuras = { { name = "Well Fed", spellId = 4242, duration = 900, isHelpful = true } } })
+  local aura = { addedAuras = { { name = "Well Fed", spellId = 4242, duration = 900, isHelpful = true } } }
+  __fire("UNIT_AURA", "player", aura)
+  RL.Learn:Mark("food")
+  assert(__chat[#__chat]:find("Learn mode is off", 1, true), __chat[#__chat])
+  eq(RL.db.learn.known and RL.db.learn.known.food and RL.db.learn.known.food[4242], nil)
+  SlashCmdList.REQUIEMLEDGER("learn on")
+  __fire("UNIT_AURA", "player", aura)
   RL.Learn:Mark("food")
   eq(RL.db.learn.known.food[4242], "Well Fed")
+  SlashCmdList.REQUIEMLEDGER("learn off")
 end)
 
 test("HUD shows when something is missing and hides in combat", function()
@@ -492,12 +499,13 @@ test("feats: old progress counts silently, new ones are announced and shared", f
   assert(F:Has(1) and F:Has(3) and F:Has(7), "level 47 and Mining 300")
   eq(F:Has(4), false)
   wipe(__sent)
-  __P.level = 60; __fire("PLAYER_LEVEL_UP"); flush()
+  __P.level = 60; __fire("PLAYER_LEVEL_UP")
+  for _ = 1, 6 do flush() end -- older messages may still be waiting in the queue
   eq(F:Has(4), true)
   assert(sentKinds():find("A"), sentKinds())
-  local msg
-  for _, m in ipairs(__sent) do if m.msg:sub(1, 1) == "A" then msg = m.msg end end
-  assert(msg:find("4", 1, true), msg)
+  -- (Between 2 and 5 a.m. the night-owl feat is shared first; just check what we share now.)
+  local msg = F:Message()
+  assert(("," .. msg:match("[^|]*$") .. ","):find(",4,", 1, true), msg)
   __P.level = 47
 end)
 
@@ -1467,6 +1475,55 @@ test("'open your profession once' is said once per profession, never again", fun
   RL.UI:Show("profs")                                     -- the quiet hint on the tab is still there
   for line, v in pairs(saved) do RL.charDB.recipes[line] = v end
   C_TradeSkillUI.OpenTradeSkill = hadOpen
+end)
+
+test("battleground: secret aura data is skipped, never compared", function()
+  local S = __SECRET
+  local hadLearn = RL.db.learn.enabled
+  RL.db.learn.enabled = true
+  local before = #RL.db.learn.log
+  RL:Fire("UNIT_AURA", "player", { addedAuras = {
+    { isHelpful = S, spellId = S, name = S, duration = S },
+    { isHelpful = true, spellId = 23, name = "Real", duration = S },
+  } })
+  eq(#RL.db.learn.log, before, "nothing logged")
+  __P.buffs = { { spellId = 1, name = "x", duration = S, expirationTime = 0 } }
+  eq(RL.Compat.GetPlayerBuffs(), nil, "hidden")
+  __P.buffs = {}
+  local hadW = GetWeaponEnchantInfo
+  GetWeaponEnchantInfo = function() return true, S, 0, 0, false, 0 end
+  eq(RL.Compat.WeaponEnchants(), nil)
+  GetWeaponEnchantInfo = hadW
+  RL.db.learn.enabled = hadLearn
+
+  -- A boss fight with hidden id, name and result, and a death in it: no errors, nothing secret stored.
+  __fire("ENCOUNTER_START", S, S, S, S)
+  eq(RL.Context.encounter.id, nil); eq(RL.Context.encounter.name, nil)
+  local hadZone = GetRealZoneText
+  GetRealZoneText = function() return S end
+  __P.dead = true; __fire("PLAYER_DEAD"); __P.dead = false
+  GetRealZoneText = hadZone
+  local d = RL.DB:Me().deaths.list[1]
+  assert(not rawequal(d.zone, S) and not rawequal(d.boss, S), "plain values only")
+  __fire("ENCOUNTER_END", S, S, S, S, S)
+  RL.Context.encounter = nil
+  eq(#RL.db.errors, 0, "no handler errors")
+end)
+
+test("a handler error is shown once, counted, and kept for /rq report", function()
+  local hadHandler = geterrorhandler
+  local shown = 0
+  geterrorhandler = function() return function() shown = shown + 1 end end
+  RL:On("RL_TEST_BOOM", function() error("boom here") end)
+  RL:Fire("RL_TEST_BOOM"); RL:Fire("RL_TEST_BOOM"); RL:Fire("RL_TEST_BOOM")
+  geterrorhandler = hadHandler
+  eq(shown, 1, "shown once")
+  local e = RL.db.errors[1]
+  assert(e.msg:find("boom here", 1, true), e.msg)
+  eq(e.n, 3); eq(e.event, "RL_TEST_BOOM")
+  e.ts = math.floor(e.ts)
+  RL.Export:Show()
+  wipe(RL.db.errors)
 end)
 
 print(string.format("\n%d passed, %d failed", passed, failed))
