@@ -247,6 +247,8 @@ function G.Parse(msg)
 end
 
 function G:OnMessage(prefix, msg, channel, sender)
+  local S = RL.Compat.IsSecret
+  if S(prefix) or S(msg) or S(channel) or S(sender) then return end
   if prefix ~= G.PREFIX or RL.demo then return end
   if channel ~= "GUILD" and channel ~= "WHISPER" then
     -- A few kinds (the ready check report) travel in the group; still guild mates only.

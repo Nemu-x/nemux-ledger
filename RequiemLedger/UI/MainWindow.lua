@@ -15,7 +15,9 @@ local win, tabs, panes, activeTab = nil, {}, {}, "me"
 local xp = { start = nil, gained = 0, last = nil, lastMax = nil }
 
 local function xpUpdate()
-  local cur, max = UnitXP("player"), UnitXPMax("player")
+  local P = RL.Compat.Plain
+  local cur, max = P(UnitXP("player")), P(UnitXPMax("player"))
+  if not (cur and max) then return end
   if xp.last then
     if cur >= xp.last then
       xp.gained = xp.gained + (cur - xp.last)
@@ -186,15 +188,16 @@ local function refreshMe(p)
 
   -- Experience
   local L = p.xpLines
-  local level = UnitLevel("player")
+  local P = RL.Compat.Plain
+  local level = P(UnitLevel("player")) or "?"
   if RL.Context:IsMaxLevel() then
     L[1]:SetText("Level " .. level .. " · max level")
     for i = 2, 5 do L[i]:SetText("") end
   else
-    local cur, max = UnitXP("player"), UnitXPMax("player")
+    local cur, max = P(UnitXP("player")) or 0, P(UnitXPMax("player")) or 0
     local pct = max > 0 and math.floor(cur / max * 100) or 0
-    L[1]:SetText(string.format("Level %d · %d%%", level, pct))
-    local rested = GetXPExhaustion() or 0
+    L[1]:SetText(string.format("Level %s · %d%%", tostring(level), pct))
+    local rested = P(GetXPExhaustion()) or 0
     if rested > 0 and max > 0 then
       L[2]:SetText(string.format("Rested: %s of a level", T.Color(math.floor(rested / max * 100) .. "%", "info")))
     else

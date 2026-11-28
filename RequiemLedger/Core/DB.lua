@@ -157,10 +157,12 @@ function DB:Me()
     RL.db.chars[guid] = rec
   end
   fill(rec, { seq = 0, deaths = { total = 0, list = {} } })
-  rec.name = UnitNameUnmodified and UnitNameUnmodified("player") or UnitName("player")
+  -- Saved data must never hold a secret value: keep the last plain one.
+  local P = RL.Compat.Plain
+  rec.name = P(UnitNameUnmodified and UnitNameUnmodified("player") or UnitName("player")) or rec.name
   local _, class = UnitClass("player")
-  rec.class = class
-  rec.level = UnitLevel("player")
+  rec.class = P(class) or rec.class
+  rec.level = P(UnitLevel("player")) or rec.level
   return rec, guid
 end
 

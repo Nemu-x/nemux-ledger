@@ -51,7 +51,8 @@ end
 
 function Context:IsMaxLevel()
   local max = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()) or (GetMaxPlayerLevel and GetMaxPlayerLevel()) or 60
-  return UnitLevel("player") >= max
+  local lv = RL.Compat.Plain(UnitLevel("player"))
+  return lv ~= nil and lv >= max
 end
 
 function Context:OnLogin()

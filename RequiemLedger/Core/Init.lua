@@ -34,7 +34,14 @@ function RL:On(event, fn)
     list = {}
     handlers[event] = list
     -- Some events may not exist on every client build; never let that break loading.
-    local ok = pcall(frame.RegisterEvent, frame, event)
+    -- Every UNIT_ event the addon uses is about the player: on a 40-player
+    -- battleground the other units would fire it hundreds of times a second.
+    local ok
+    if event:sub(1, 5) == "UNIT_" and frame.RegisterUnitEvent then
+      ok = pcall(frame.RegisterUnitEvent, frame, event, "player")
+    else
+      ok = pcall(frame.RegisterEvent, frame, event)
+    end
     if not ok then
       self:Debug("Event not available: %s", event)
     end
@@ -57,6 +64,7 @@ function RL:ReportError(err, event)
       found.n, found.ts = (found.n or 1) + 1, math.floor(GetServerTime())
     else
       local where = select(2, GetInstanceInfo())
+      if RL.Compat and RL.Compat.IsSecret(where) then where = nil end
       table.insert(list, 1, { msg = msg:sub(1, 300), event = event, ts = math.floor(GetServerTime()), n = 1, where = where, v = self.version })
       while #list > MAX_ERRORS do table.remove(list) end
     end

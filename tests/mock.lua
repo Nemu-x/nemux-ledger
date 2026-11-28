@@ -43,6 +43,7 @@ local function stub()
   f.SetShown = function(self, v) self.shown = v and true or false end
   f.SetScript = function(self, k, fn) self.scripts[k] = fn end
   f.RegisterEvent = function(self, e) self.events[e] = true; eventFrames[self] = true end
+  f.RegisterUnitEvent = function(self, e, unit) self.events[e] = true; local u = rawget(self, 'units') or {}; rawset(self, 'units', u); u[e] = unit; eventFrames[self] = true end
   f.CreateTexture = function() return stub() end
   f.CreateFontString = function() return stub() end
   f.SetText = function(self, t) self.text = t end
@@ -66,7 +67,9 @@ function CreateFrame(_, name)
 end
 function __fire(event, ...)
   for f in pairs(eventFrames) do
-    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
+    local units = rawget(f, 'units')
+    local unit = units and units[event]
+    if f.events[event] and f.scripts.OnEvent and (not unit or unit == (...)) then f.scripts.OnEvent(f, event, ...) end
   end
 end
 

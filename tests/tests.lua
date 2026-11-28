@@ -1643,6 +1643,21 @@ test("battleground: secret aura data is skipped, never compared", function()
   assert(not rawequal(d.zone, S) and not rawequal(d.boss, S), "plain values only")
   __fire("ENCOUNTER_END", S, S, S, S, S)
   RL.Context.encounter = nil
+
+  -- Level hidden in combat: death, feats, the max-level check and saved data stay plain.
+  local hadLevel, hadXP = UnitLevel, UnitXP
+  UnitLevel, UnitXP = function() return S end, function() return S end
+  __P.dead = true; __advance(10); __fire("PLAYER_DEAD"); __P.dead = false
+  eq(RL.Context:IsMaxLevel(), false)
+  assert(not rawequal(RL.DB:Me().level, S), "level saved plain")
+  __fire("PLAYER_XP_UPDATE", "player")
+  RL.UI:Show("me")
+  UnitLevel, UnitXP = hadLevel, hadXP
+
+  -- Other addons' traffic with hidden arguments, and auras of other units.
+  __fire("CHAT_MSG_ADDON", S, S, S, S)
+  __fire("CHAT_MSG_ADDON", "RQLedger", "H|1|0.7.0|3", "INSTANCE_CHAT", S)
+  __fire("UNIT_AURA", "raid7", S)
   eq(#RL.db.errors, 0, "no handler errors")
 end)
 

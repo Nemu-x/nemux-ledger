@@ -141,6 +141,7 @@ end
 
 -- Cooldown recipes Forever adds: any of my recipes the game shows on cooldown.
 function CD:Discover()
+  if InCombatLockdown and InCombatLockdown() then return end
   if not (C_TradeSkillUI and C_TradeSkillUI.GetRecipeCooldown) then return end
   local found = false
   for line, rec in pairs(RL.charDB.recipes) do

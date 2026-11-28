@@ -34,7 +34,7 @@ local function onAura(unit, info)
       addRecent(aura)
       if RL.db.learn.enabled then
         local log = RL.db.learn.log
-        table.insert(log, 1, { ts = GetServerTime(), spellId = aura.spellId, name = aura.name, duration = aura.duration, zone = GetRealZoneText() })
+        table.insert(log, 1, { ts = GetServerTime(), spellId = aura.spellId, name = aura.name, duration = aura.duration, zone = Compat.Plain(GetRealZoneText()) })
         while #log > MAX_LOG do table.remove(log) end
         RL:Print("New buff: |cffd6d9df%s|r  spell %d  %s", tostring(aura.name), aura.spellId or 0,
           (aura.duration or 0) > 0 and RL.Readiness.FormatTime(aura.duration) or "no duration")

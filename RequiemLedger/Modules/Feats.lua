@@ -95,7 +95,7 @@ F.byId = {}
 for _, d in ipairs(F.DEFS) do F.byId[d.id] = d end
 
 local function state()
-  local s = { level = UnitLevel("player") or 0, maxPrimary = 0, mastered = 0, cooking = 0, firstAid = 0, fishing = 0, deaths = 0 }
+  local s = { level = Compat.Plain(UnitLevel("player")) or 0, maxPrimary = 0, mastered = 0, cooking = 0, firstAid = 0, fishing = 0, deaths = 0 }
   for _, p in ipairs(Compat.MyProfessions()) do
     local rank = tonumber(p.rank) or 0
     if p.skillLine == 185 then s.cooking = rank end
@@ -444,7 +444,12 @@ RL:On("PLAYER_LEVEL_UP", function()
   if hour and hour >= 2 and hour < 5 then F:Earn(33) end
   C_Timer.After(1, function() F:Check() end)
 end)
-RL:On("PLAYER_PVP_KILLS_CHANGED", function() C_Timer.After(1, function() F:Check() end) end)
+local hkCheck = false -- many kills in a row on a battleground: one check
+RL:On("PLAYER_PVP_KILLS_CHANGED", function()
+  if hkCheck then return end
+  hkCheck = true
+  C_Timer.After(5, function() hkCheck = false; F:Check() end)
+end)
 RL:On("RL_RECIPES_UPDATED", function() F:Check() end)
 RL:On("SKILL_LINES_CHANGED", function() C_Timer.After(2, function() F:Check() end) end)
 RL:On("RL_DEATHS_UPDATED", function() F:Check() end)

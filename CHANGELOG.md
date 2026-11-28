@@ -12,6 +12,8 @@
 **Fixes**
 - Battlegrounds: Lua errors after buffs changed are gone. The game hides aura data there, and the addon compared it before checking. Weapon buffs and buff durations are now checked the same way.
 - Boss fights and battlegrounds: hidden boss names, results and zone names are no longer compared or saved.
+- Combat: a hidden player level no longer breaks feats, the max-level check or saved data after a death. Other addons' battleground messages with hidden details are skipped.
+- Less work on battlegrounds: only your own unit events are listened to, and honor kills and guild updates trigger one check every few seconds instead of one each.
 - Learn mode (for testers) now does nothing at all unless you turn it on with `/rq learn on`.
 - If an error does happen, it is shown once instead of flooding the screen, and `/rq report` lists the last ones so they can be sent.
 - Cooldowns: enchants, rods and oils no longer show up as "Ready". The global cooldown after a craft was taken for a profession cooldown.

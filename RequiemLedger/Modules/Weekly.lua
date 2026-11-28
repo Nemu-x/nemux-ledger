@@ -160,7 +160,12 @@ RL:On("RL_PEER_FEAT", function(who, id)
   W:Check()
   table.insert(data().feats, { who = RL.Guild.Short(who), id = id })
 end)
-RL:On("RL_GUILD_UPDATED", function() if RL.Guild.total > 0 then W:Check() end end)
+local weeklyPending = false -- RL_GUILD_UPDATED fires on every guild message: one check per few seconds
+RL:On("RL_GUILD_UPDATED", function()
+  if weeklyPending or RL.Guild.total == 0 then return end
+  weeklyPending = true
+  C_Timer.After(5, function() weeklyPending = false; W:Check() end)
+end)
 RL:On("RL_BOARDS_UPDATED", function() W:Check() end)
 
 function W:OnLogin()
