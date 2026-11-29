@@ -142,6 +142,8 @@ local function send(msg, channel, target)
 end
 
 G.Send = send
+G.Locked = locked
+local lastSecretNote
 
 -- Spaced sending for bigger exchanges (recipes): the game allows about one
 -- addon message per second per prefix on the guild channel.
@@ -248,7 +250,14 @@ end
 
 function G:OnMessage(prefix, msg, channel, sender)
   local S = RL.Compat.IsSecret
-  if S(prefix) or S(msg) or S(channel) or S(sender) then return end
+  if S(prefix) or S(msg) or S(channel) or S(sender) then
+    if RL.charDB and RL.charDB.debug and (not lastSecretNote or GetTime() - lastSecretNote > 5) then
+      lastSecretNote = GetTime()
+      RL:Debug("addon message hidden by the game (prefix secret %s, text secret %s, sender secret %s)",
+        tostring(S(prefix)), tostring(S(msg)), tostring(S(sender)))
+    end
+    return
+  end
   if prefix ~= G.PREFIX or RL.demo then return end
   if channel ~= "GUILD" and channel ~= "WHISPER" then
     -- A few kinds (the ready check report) travel in the group; still guild mates only.

@@ -1523,6 +1523,36 @@ test("assign: a priest gives Power Infusion to a mage; the mage asks; the priest
   assert(As.alert and As.alert.at <= GetTime(), "whisper alert, now")
   As:Dismiss()
 
+  -- The mage's macro whispers "PI" as it casts Arcane Power: wait 15 s.
+  __fire("CHAT_MSG_WHISPER", " pi ", "Friend-Forever")
+  assert(As.alert and As.alert.who == "Friend-Forever", "macro whisper alert")
+  eq(math.floor(As.alert.at - GetTime() + 0.5), 15)
+  As:Dismiss()
+  __fire("CHAT_MSG_WHISPER", "PI", "Sleepy-Forever")
+  eq(As.alert, nil, "not my mage")
+
+  -- In combat the game hides the whisper: in a group, any whisper is a request.
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(As.alert, nil, "not in a group")
+  __P.group = true
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  assert(As.alert and As.alert.hidden and As.alert.who == nil, "hidden whisper alert")
+  local at = As.alert.at
+  __advance(1)
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(As.alert.at, at, "one countdown at a time")
+  -- The addon request for the same moment replaces it, with the name.
+  eq(As.OnMessage("Friend-Forever", "Friend", "PARTY", "B|1|0.7.0|r|pi|14"), "0.7.0")
+  eq(As.alert.who, "Friend-Forever")
+  __advance(15); As:Tick()
+  assert(__notices[#__notices]:find("Power Infusion > Friend", 1, true), __notices[#__notices])
+  As:Dismiss()
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __advance(16); As:Tick()
+  assert(__notices[#__notices]:find("Power Infusion  NOW", 1, true), __notices[#__notices])
+  As:Dismiss()
+  __P.group = nil
+
   SlashCmdList.REQUIEMLEDGER("assign pi off")
   eq(RL.charDB.assign.pi, nil)
   UnitClass = hadClass
@@ -1545,7 +1575,7 @@ test("assign: the mage side - who gives me what, asking now or after Arcane Powe
   local rows = As:Rows()
   eq(rows[1].section, "FOR YOU"); eq(rows[2].role, "get"); eq(rows[2].giver, "Friend-Forever")
   RL.UI:ShowView("raids", "assign")
-  assert(As:MacroBody("pi", "get"):find("/cast Spell 12042\n/rq pi ap", 1, true), As:MacroBody("pi", "get"))
+  assert(As:MacroBody("pi", "get"):find("/cast Spell 12042\n/w Friend PI\n/rq pi ap", 1, true), As:MacroBody("pi", "get"))
 
   -- Asking with no Arcane Power: now.
   __sent = {}

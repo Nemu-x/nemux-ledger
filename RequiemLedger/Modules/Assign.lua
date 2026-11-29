@@ -23,9 +23,9 @@ local MAX_NAME = 64
 local AFTER_NOW = 10 -- the alert stays this long after "now"
 
 As.KINDS = {
-  pi = { key = "pi", spell = 10060, name = "Power Infusion", class = "PRIEST", button = "NemuxPI", macro = "NL PI",
+  pi = { key = "pi", spell = 10060, name = "Power Infusion", class = "PRIEST", button = "NemuxPI", macro = "NL PI", word = "PI",
     trigger = { spell = 12042, name = "Arcane Power", secs = 15, class = "MAGE" } },
-  inn = { key = "inn", spell = 29166, name = "Innervate", class = "DRUID", button = "NemuxInnervate", macro = "NL Innervate" },
+  inn = { key = "inn", spell = 29166, name = "Innervate", class = "DRUID", button = "NemuxInnervate", macro = "NL Innervate", word = "Innervate" },
 }
 As.ORDER = { "pi", "inn" }
 
@@ -175,10 +175,16 @@ function As:SendRequest(kind, delay)
   local givers = self:Givers(kind)
   local msg = table.concat({ "B", PROTO, RL.version, "r", kind, tostring(delay) }, "|")
   local names, viaChat = {}, false
+  RL:Debug("PI ask: delay %d, combat %s, chat lockdown %s, givers %d", delay, tostring(InCombatLockdown()),
+    tostring(G.Locked and G.Locked()), #givers)
   for _, g in ipairs(givers) do
+    RL:Debug("PI ask: giver %s online %s", tostring(g.sender), tostring(g.online))
     if g.online then
-      if not G.Send(msg, "WHISPER", g.sender) then
-        chatWhisper(As.WhisperText(kind, delay), g.sender) -- addon messages blocked (boss fight)
+      local sent = G.Send(msg, "WHISPER", g.sender)
+      RL:Debug("PI ask: addon whisper %s", sent and "sent" or "FAILED")
+      if not sent then
+        local ok, err = chatWhisper(As.WhisperText(kind, delay), g.sender) -- addon messages blocked (boss fight)
+        RL:Debug("PI ask: chat whisper %s %s", ok and "sent" or "FAILED", ok and "" or tostring(err))
         viaChat = true
       end
       names[#names + 1] = G.Short(g.who)
@@ -189,7 +195,10 @@ function As:SendRequest(kind, delay)
     return false
   end
   if IsInGroup() then -- a second way in, in case whispers are slow
-    G.Send(msg, IsInRaid() and "RAID" or "PARTY")
+    local sent = G.Send(msg, IsInRaid() and "RAID" or "PARTY")
+    RL:Debug("PI ask: group copy %s", sent and "sent" or "FAILED")
+  else
+    RL:Debug("PI ask: not in a group, no group copy")
   end
   RL:Print("Asked %s for %s %s%s.", table.concat(names, ", "), As.KINDS[kind].name,
     delay > 0 and ("in " .. delay .. "s") or "now", viaChat and " (by whisper)" or "")
@@ -252,6 +261,8 @@ local function buildFrame()
   frame.title:SetPoint("TOPLEFT", frame.icon, "TOPRIGHT", 10, -2)
   frame.sub = T.Text(frame, 12, "muted")
   frame.sub:SetPoint("TOPLEFT", frame.title, "BOTTOMLEFT", 0, -4)
+  frame.from = T.Text(frame, 16, "silver", T.TITLE_FONT) -- a name the game hides from addons, shown as it is
+  frame.from:SetPoint("LEFT", frame.title, "RIGHT", 0, 0)
   frame.count = T.Text(frame, 24, "warn", T.TITLE_FONT)
   frame.count:SetPoint("RIGHT", -14, 0)
   frame:SetScript("OnUpdate", function(self, elapsed)
@@ -263,15 +274,23 @@ local function buildFrame()
   frame:Hide()
 end
 
-function As:Alert(kind, who, delay)
+-- who: a roster name, or nil when the request came as a whisper the game hides
+-- (in combat); then hidden is the sender as the game gives it, shown untouched.
+function As:Alert(kind, who, delay, hidden)
   if not frame then buildFrame() end
   local T = RL.Theme
   local k = As.KINDS[kind]
-  local row = RL.Guild.byName[who]
-  As.alert = { kind = kind, who = who, at = GetTime() + delay, fired = false }
+  As.alert = { kind = kind, who = who, at = GetTime() + delay, fired = false, hidden = who == nil }
   local icon = Compat.SpellIcon(k.spell)
   if icon then frame.icon.tex:SetTexture(icon) end
-  frame.title:SetText(k.name:upper() .. "  >  " .. T.ClassColored(RL.Guild.Short(who), row and row.classFile))
+  if who then
+    local row = RL.Guild.byName[who]
+    frame.title:SetText(k.name:upper() .. "  >  " .. T.ClassColored(RL.Guild.Short(who), row and row.classFile))
+    frame.from:SetText("")
+  else
+    frame.title:SetText(k.name:upper() .. "  >  ")
+    if not (hidden and pcall(frame.from.SetText, frame.from, hidden)) then frame.from:SetText("whisper") end
+  end
   frame:Show()
   if delay > 0 and SOUNDKIT and SOUNDKIT.TELL_MESSAGE then pcall(PlaySound, SOUNDKIT.TELL_MESSAGE) end
   self:Tick()
@@ -292,10 +311,10 @@ function As:Tick()
   if not a.fired then
     a.fired = true
     frame.count:SetText(T.Color("NOW", "ok"))
-    frame.sub:SetText(T.Color("Cast it: /click " .. k.button .. "  ·  right-click to close", "muted"))
+    frame.sub:SetText(T.Color("Cast it: your " .. k.macro .. " macro  ·  right-click to close", "muted"))
     if SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING) end
     if RaidNotice_AddMessage and RaidWarningFrame then
-      pcall(RaidNotice_AddMessage, RaidWarningFrame, k.name .. " > " .. RL.Guild.Short(a.who) .. "  NOW",
+      pcall(RaidNotice_AddMessage, RaidWarningFrame, k.name .. (a.who and (" > " .. RL.Guild.Short(a.who)) or "") .. "  NOW",
         ChatTypeInfo and ChatTypeInfo.RAID_WARNING or { r = 1, g = 0.3, b = 0.1 })
     end
   end
@@ -308,11 +327,20 @@ function As:Dismiss()
 end
 
 -- A request reached me (addon message or whisper). Only from the player I give it to.
-function As:OnRequest(who, kind, delay)
+function As:OnRequest(who, kind, delay, via)
+  RL:Debug("PI got: %s from %s, delay %d, via %s", kind, tostring(who), delay, via or "?")
   local mine = RL.charDB.assign[kind]
-  if not (mine and same(mine, who) and self:CanGive(kind)) then return false end
+  if not (mine and same(mine, who) and self:CanGive(kind)) then
+    RL:Debug("PI got: dropped, my %s target is %s", kind, tostring(mine))
+    return false
+  end
   local a = As.alert
-  if a and a.kind == kind and same(a.who, who) and math.abs(a.at - (GetTime() + delay)) < 2 then return false end -- the same one twice
+  -- The same request twice (whisper + group copy). One from a hidden whisper is
+  -- replaced instead: this one has the name.
+  if a and a.kind == kind and not a.hidden and same(a.who, who) and math.abs(a.at - (GetTime() + delay)) < 2 then
+    RL:Debug("PI got: duplicate, ignored")
+    return false
+  end
   self:Alert(kind, who, delay)
   return true
 end
@@ -350,7 +378,7 @@ function As.OnMessage(who, sender, channel, msg)
     local kind, delay = rest:match("^(%l+)|(%d+)$")
     delay = tonumber(delay)
     if not (kind and As.KINDS[kind] and delay and delay <= MAX_DELAY) then return nil end
-    if As:OnRequest(who, kind, delay) and channel == "WHISPER" then
+    if As:OnRequest(who, kind, delay, "addon " .. channel) and channel == "WHISPER" then
       G.Send(table.concat({ "B", PROTO, RL.version, "k", kind }, "|"), "WHISPER", sender)
     end
     return version
@@ -364,15 +392,52 @@ function As.OnMessage(who, sender, channel, msg)
 end
 
 -- The plain whisper fallback: "[Nemux] Power Infusion please in 12s".
+-- Which buff I give to someone (at most one per class), or nil.
+local function myKind()
+  for _, kind in ipairs(As.ORDER) do
+    if RL.charDB.assign[kind] and As:CanGive(kind) then return kind end
+  end
+end
+
+-- Seconds from the request to "now": the asker's macro whispers as it casts
+-- their trigger (Arcane Power), so wait it out.
+local function waitFor(kind)
+  local tr = As.KINDS[kind].trigger
+  return tr and tr.secs or 0
+end
+
 function As:OnWhisper(text, sender)
-  if not (str(text) and str(sender)) or text:sub(1, 8) ~= "[Nemux] " then return end
+  if not (str(text) and str(sender)) then
+    -- In combat the game hides who whispered and what. The asker's macro
+    -- whispers me, so in a group with a buff to give, any whisper is a request.
+    -- The alert shows the sender so I can tell.
+    local kind = myKind()
+    RL:Debug("PI whisper: hidden by the game (text secret %s, sender secret %s), giving %s, in group %s",
+      tostring(Compat.IsSecret(text)), tostring(Compat.IsSecret(sender)), tostring(kind), tostring(IsInGroup()))
+    if not (kind and IsInGroup()) then return end
+    local a = As.alert
+    if a and a.kind == kind and not a.fired then return end -- one is already counting down
+    self:Alert(kind, nil, waitFor(kind), sender)
+    return
+  end
   local G = RL.Guild
   local who = G.FullName(sender)
-  if not (who and G.byName[who]) then return end
+  if not (who and G.byName[who]) then
+    if text:sub(1, 8) == "[Nemux] " then RL:Debug("PI whisper: %s is not in my guild roster", tostring(who)) end
+    return
+  end
+  -- The asker's macro: just the word ("PI"), whispered as they cast their trigger.
+  local kind = myKind()
+  local plain = text:match("^%s*(.-)%s*$")
+  if kind and plain:lower() == As.KINDS[kind].word:lower() then
+    self:OnRequest(who, kind, waitFor(kind), "macro whisper")
+    return
+  end
+  if text:sub(1, 8) ~= "[Nemux] " then return end
   for kind, k in pairs(As.KINDS) do
     if text:find(k.name .. " please", 1, true) then
       local delay = tonumber(text:match("in (%d+)s$")) or 0
-      self:OnRequest(who, kind, math.min(delay, MAX_DELAY))
+      self:OnRequest(who, kind, math.min(delay, MAX_DELAY), "chat whisper")
       return
     end
   end
@@ -396,7 +461,11 @@ local function unitFor(target)
       if str(g) and g == guid then return prefix .. i end
     end
   end
-  return target and G.Short(target) or nil -- by name; nil = my current target
+  -- By name; the game knows players by their first name only ("Ky", not "Ky Le").
+  -- nil = my current target.
+  if not target then return nil end
+  local s = G.Short(target)
+  return s:match("^(%S+)") or s
 end
 
 function As:UpdateButtons()
@@ -417,20 +486,52 @@ function As:UpdateButtons()
       b.unit = unitFor(RL.charDB.assign[kind])
     end
   end
+  self:Watch()
+end
+
+-- Debug only (/rq debug): can I see my Power Infusion player's casts in combat?
+-- If yes, the alert could start from their Arcane Power with no message at all.
+local watcher
+function As:Watch()
+  local unit = buttons.pi and buttons.pi.unit
+  local on = RL.charDB.debug and type(unit) == "string" and (unit:find("^raid%d") or unit:find("^party%d"))
+  if not watcher then
+    if not on then return end
+    watcher = CreateFrame("Frame")
+    watcher:SetScript("OnEvent", function(_, _, u, _, spellID)
+      RL:Debug("PI watch: %s cast spell %s (secret %s, combat %s)", tostring(u),
+        num(spellID) and tostring(spellID) or "?", tostring(Compat.IsSecret(spellID)), tostring(InCombatLockdown()))
+    end)
+  end
+  watcher:UnregisterAllEvents()
+  if on then
+    pcall(watcher.RegisterUnitEvent, watcher, "UNIT_SPELLCAST_SUCCEEDED", unit)
+    RL:Debug("PI watch: watching %s", unit)
+  end
 end
 
 -- A macro on the cursor, ready to drop on an action bar. role "give" casts the
 -- buff on my player; role "get" asks for it.
 function As:MacroBody(kind, role)
   local k = As.KINDS[kind]
-  if role == "give" then return "#showtooltip " .. self:SpellName(kind) .. "\n/click " .. k.button end
+  if role == "give" then
+    -- The secure button acts only on the press that matches "cast on key down"
+    -- (ActionButtonUseKeyDown); a bare /click is a key-up and is ignored when
+    -- that setting is on. One line for each: only the matching one casts.
+    return "#showtooltip " .. self:SpellName(kind) .. "\n/click " .. k.button .. " LeftButton 1\n/click " .. k.button
+  end
+  -- The /w line runs from the player's own key press, so the game lets it out
+  -- in combat (an addon's whisper is blocked there). Full name: Forever names
+  -- have a surname.
+  local giver = self:Givers(kind)[1]
+  local w = giver and ("\n/w " .. RL.Guild.Short(giver.who) .. " " .. k.word) or ""
   local tr = k.trigger
   if tr and tr.class == myClass() then
     local tn = Compat.SpellName and Compat.SpellName(tr.spell)
     tn = str(tn) and tn or tr.name
-    return "#showtooltip " .. tn .. "\n/cast " .. tn .. "\n/rq " .. kind .. " ap"
+    return "#showtooltip " .. tn .. "\n/cast " .. tn .. w .. "\n/rq " .. kind .. " ap"
   end
-  return "#showtooltip\n/rq " .. kind
+  return "#showtooltip" .. w .. "\n/rq " .. kind
 end
 
 function As:MakeMacro(kind, role)

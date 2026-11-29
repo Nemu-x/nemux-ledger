@@ -146,6 +146,7 @@ SlashCmdList.REQUIEMLEDGER = function(msg)
   elseif cmd == "debug" then
     RL.charDB.debug = not RL.charDB.debug
     RL:Print("Debug messages %s.", RL.charDB.debug and "on" or "off")
+    if RL.Assign then RL.Assign:UpdateButtons() end
   else
     RL:Print("Unknown command. Type /rq help.")
   end
