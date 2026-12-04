@@ -16,7 +16,7 @@ local HELP = {
   "/rq guild — the Guild tab",
   "/rq demo — a made-up guild for screenshots (nothing is saved or sent); again to go back",
   "/rq demo raid — a raid night in a minute (pulls, deaths, loot) to see the Raids and Loot tabs",
-  "/rq map — guild mates on the world map on/off · /rq map share off — stop sending your position",
+  "/rq map — guild map status (who is where) · /rq map on|off — the dots · /rq map share off — stop sending your position",
   "/rq profile <name> — a guild member's profile (yours without a name)",
   "/rq profs — your professions (click one to open it) and guild crafters",
   "/rq recipes [name] — search guild recipes",
@@ -86,9 +86,11 @@ SlashCmdList.REQUIEMLEDGER = function(msg)
     local M = RL.Map
     if rest == "share off" then M:SetShare(false); RL:Print("Your position is no longer sent to the guild.")
     elseif rest == "share on" or rest == "share" then M:SetShare(true); RL:Print("Your position goes to the guild (not from instances).")
+    elseif rest == "on" or rest == "off" then
+      M:SetShow(rest == "on")
+      RL:Print("Guild mates on the world map: %s (%d known now).", rest, M:Count())
     else
-      M:SetShow(not RL.charDB.map.show)
-      RL:Print("Guild mates on the world map: %s (%d known now).", RL.charDB.map.show and "on" or "off", M:Count())
+      M:Status()
     end
   elseif cmd == "demo" then
     if rest == "raid" then RL.Demo:SimRaid() else RL.Demo:Toggle() end

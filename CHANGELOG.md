@@ -1,3 +1,12 @@
+# Nemux Ledger 0.9.1
+
+**Guild map fixes**
+- Guild mates' dots were drawn under the map itself and could not be seen. They now sit above the map's own layers.
+- Dots use the game's group-member dot in the class colour, a little smaller on the continent map. Members in your group get no dot: the game shows them already.
+- Positions go out right away instead of waiting behind the recipe sync after login, and every 10 seconds while you move.
+- After login the addon asks the guild where everyone is, so dots show up at once instead of within two minutes.
+- `/rq map` now shows who is where and when their position came in, to see where it stops. `/rq map on` and `/rq map off` turn the dots on and off.
+
 # Nemux Ledger 0.9.0
 
 **Guild mates on the world map**

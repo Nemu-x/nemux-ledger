@@ -150,7 +150,7 @@ function Demo:Start()
       [5] = { 1450, 0.46, 0.38 }, [7] = { 1448, 0.51, 0.82 }, [10] = { 1423, 0.75, 0.53 }, [11] = { 1434, 0.27, 0.77 },
       [14] = { 1431, 0.74, 0.46 } }
     RL.Map.pos = {}
-    for i, p in pairs(where) do RL.Map.pos[keys[i]] = { map = p[1], x = p[2], y = p[3], at = GetTime() + 3600 } end
+    for i, p in pairs(where) do RL.Map:Put(keys[i], p[1], p[2], p[3], GetTime() + 3600) end
   end
 
   -- Profession cooldowns

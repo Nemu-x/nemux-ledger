@@ -1746,7 +1746,7 @@ test("map: my position goes to the guild (not from instances), theirs become dot
   local function flush() for _ = 1, 8 do __advance(1.5); __runTimers() end end -- the send queue spaces messages
   local function sentM()
     local out = {}
-    for _, m in ipairs(__sent) do if m.msg:find("^M|") then out[#out + 1] = m end end
+    for _, m in ipairs(__sent) do if m.msg:find("^M|") and not m.msg:find("|0|0|0$") then out[#out + 1] = m end end
     return out
   end
   eq(RL.charDB.map.show, true, "on by default"); eq(RL.charDB.map.share, true)
@@ -1754,6 +1754,9 @@ test("map: my position goes to the guild (not from instances), theirs become dot
   M:Tick(); flush()
   local s = sentM()
   eq(#s, 1); eq(s[1].channel, "GUILD"); eq(s[1].msg, "M|1|" .. RL.version .. "|1429|420|580")
+  local ask = 0
+  for _, m in ipairs(__sent) do if m.msg == "M|1|" .. RL.version .. "|0|0|0" then ask = ask + 1 end end
+  eq(ask, 1, "asks once where everyone is")
   -- Standing still: nothing new until the idle time; moving: again after 20 s.
   __sent = {}; __advance(10); M:Tick(); flush()
   eq(#sentM(), 0)
@@ -1768,18 +1771,56 @@ test("map: my position goes to the guild (not from instances), theirs become dot
   eq(#sentM(), 0, "share off")
   SlashCmdList.REQUIEMLEDGER("map share on")
 
+  -- Someone asks where everyone is: I answer on my next tick, though I did not move.
+  __sent = {}
+  eq(M.OnMessage("Friend-Forever", "Friend", "GUILD", "M|1|0.9.1|0|0|0"), "0.9.1")
+  M:Tick(); flush()
+  eq(#sentM(), 1, "answered the question")
+
   -- A guild mate's position: a dot on the same map, dropped when old.
   eq(M.OnMessage("Friend-Forever", "Friend", "GUILD", "M|1|0.8.0|1429|250|750"), "0.8.0")
   eq(M.OnMessage("Friend-Forever", "Friend", "WHISPER", "M|1|0.8.0|1429|250|750"), nil)
   eq(M.OnMessage("Friend-Forever", "Friend", "GUILD", "M|1|0.8.0|1429|2500|750"), nil)
   local dots = M:DotsFor(1429)
   eq(#dots, 1); eq(dots[1].x, 0.25); eq(dots[1].y, 0.75)
+  -- Drawn on an open zone map; not on the world map; not for someone in my group.
+  local wm = __stub()
+  wm.shown = true
+  wm.GetMapID = function() return 1429 end
+  wm.ScrollContainer = { Child = __stub(), GetCanvasScale = function() return 2 end }
+  wm.ScrollContainer.Child.GetWidth = function() return 1000 end
+  wm.ScrollContainer.Child.GetHeight = function() return 660 end
+  local made = {}
+  local cf = CreateFrame
+  CreateFrame = function(kind, name, parent, ...)
+    local f = cf(kind, name, parent, ...)
+    if parent == wm.ScrollContainer.Child then made[#made + 1] = f end
+    return f
+  end
+  WorldMapFrame = wm
+  C_Map.GetMapInfo = function(id) return { name = "Zone " .. id, mapType = id == 947 and 1 or 3 } end
+  M:Refresh()
+  eq(#made, 1, "one dot")
+  M:Refresh()
+  eq(#made, 1, "reused")
+  wm.GetMapID = function() return 947 end
+  M:Refresh()
+  __P.group = true; __P.units = { party1 = "Player-1-0000000F" }
+  eq(#M:DotsFor(1429), 0, "in my group: the game shows them")
+  __P.group, __P.units = nil, nil
+  CreateFrame, WorldMapFrame = cf, nil
+  -- /rq map shows who is where, to see where it stops.
+  local before = #__chat
+  SlashCmdList.REQUIEMLEDGER("map")
+  eq(M:Status(), 1)
+  assert(table.concat(__chat, " ", before + 1):find("Friend", 1, true), "status lists Friend")
+  eq(RL.charDB.map.show, true, "/rq map alone changes nothing")
   eq(#M:DotsFor(1453), 0, "another map, no way to place it")
   __advance(400)
   eq(#M:DotsFor(1429), 0, "stale")
-  SlashCmdList.REQUIEMLEDGER("map")
+  SlashCmdList.REQUIEMLEDGER("map off")
   eq(RL.charDB.map.show, false)
-  SlashCmdList.REQUIEMLEDGER("map")
+  SlashCmdList.REQUIEMLEDGER("map on")
   eq(RL.charDB.map.show, true)
 
   -- Demo mode has its own dots and gives the real ones back.
