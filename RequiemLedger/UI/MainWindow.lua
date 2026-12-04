@@ -403,6 +403,33 @@ function UI.OrderActions(d)
 end
 
 local ORDER_COLOR = { O = "info", A = "warn", D = "ok", X = "muted", N = "muted" }
+local ORDER_SECTION = { craft = "FOR YOU TO CRAFT", mine = "YOUR REQUESTS", guild = "OPEN IN THE GUILD", closed = "FINISHED" }
+local BAG_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
+
+-- Orders with a section line before each group.
+local function orderList()
+  local rows, out, counts = RL.Orders:Rows(), {}, {}
+  local function sec(d)
+    return (d.status == "D" or d.status == "X" or d.status == "N") and "closed" or d.role
+  end
+  for _, d in ipairs(rows) do local s = sec(d); counts[s] = (counts[s] or 0) + 1 end
+  local last
+  for _, d in ipairs(rows) do
+    local s = sec(d)
+    if s ~= last then
+      out[#out + 1] = { section = s, count = counts[s] }
+      last = s
+    end
+    out[#out + 1] = d
+  end
+  return out
+end
+
+-- Is this request waiting for me to do something?
+local function orderWaitsOnMe(d)
+  local Or = RL.Orders
+  return (d.status == "O" and d.role == "craft") or (d.status == "A" and Or:IsForMe(d))
+end
 
 function UI.OrderTooltip(owner, d)
   local m = T.c.muted
@@ -571,6 +598,21 @@ local function buildList(p, views, top, nRows)
     p.offline:SetPoint("TOPLEFT", 2, ctrlY - 2) -- the view buttons hold the right side
   else
     p.offline:SetPoint("TOPRIGHT", -(p.offline.label:GetStringWidth() + 12), -28 - top) -- label is right of the box
+    -- The guild list: guild mates on the world map (Modules/Map.lua).
+    p.mapCheck = Check(p, "On world map",
+      function() return RL.charDB.map.show end,
+      function(v) RL.Map:SetShow(v) end)
+    p.mapCheck:SetPoint("RIGHT", p.offline, "LEFT", -(p.mapCheck.label:GetStringWidth() + 20), 0)
+    p.mapCheck:HookScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine("Guild mates on the world map", 1, 1, 1)
+      GameTooltip:AddLine("Members with Nemux Ledger show as dots in their class colour. "
+        .. "Your position goes to the guild too (never from dungeons, raids or battlegrounds). "
+        .. "/rq map share off stops sending it.", T.c.muted[1], T.c.muted[2], T.c.muted[3], true)
+      GameTooltip:Show()
+    end)
+    p.mapCheck:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    p.hasMapCheck = true
   end
 
   -- Recipe search box (recipes view only)
@@ -856,8 +898,13 @@ local function refreshGuild(p)
   local isCD = p.view == "cooldowns"
   local isOrders = p.view == "orders"
   p.search:SetShown(isRecipes and IsInGuild())
-  for _, row in ipairs(p.rows) do
+  if p.hasMapCheck == true then -- (frames answer any field name in the test mock)
+    p.mapCheck:SetShown(p.view == "members" and IsInGuild())
+    p.mapCheck:Refresh()
+  end
+  for i, row in ipairs(p.rows) do
     row.act1:Hide(); row.act2:Hide(); row.act3:Hide()
+    row.bg:SetVertexColor(1, 1, 1, i % 2 == 0 and 0.03 or 0)
     row.name:SetWidth((isRecipes or isCD or isOrders) and 196 or 154)
     row.rank:SetWidth(isRecipes and 236 or 104)
   end
@@ -928,8 +975,8 @@ local function refreshGuild(p)
   elseif isOrders then
     p.offline:Hide()
     setHeaders(p, { name = "REQUEST", zone = "FROM  >  TO", rank = "STATUS" })
-    list = RL.Orders:Rows()
-    p.note:SetText("Ask for a craft: open a crafter's recipe book and press Request. Trading is done by hand.")
+    list = orderList()
+    p.note:SetText("|T" .. BAG_ICON .. ":12:12|t brings reagents  ·  highlighted: waiting for you  ·  ask for a craft from a crafter's recipe book")
     p.empty:SetText("No crafting requests yet.\nOpen a guild crafter's recipe book, pick a recipe and press Request.")
   elseif isCD then
     p.offline:Hide()
@@ -982,10 +1029,21 @@ local function refreshGuild(p)
           row.ledger:SetText(T.Color("-", "muted"))
         end
         row:SetAlpha(d.online and 1 or 0.6)
+      elseif isOrders and d.section then
+        row.name:SetText(T.Color(ORDER_SECTION[d.section] .. "  (" .. d.count .. ")", d.section == "craft" and "warn" or "muted"))
+        row.level:SetText(""); row.zone:SetText(""); row.rank:SetText(""); row.ledger:SetText("")
+        row:SetAlpha(1)
       elseif isOrders then
-        row.name:SetText(d.name .. (d.qty > 1 and T.Color(" x" .. d.qty, "warn") or "")
-          .. (d.mats and T.Color("  · mats", "muted") or ""))
+        local meta = RL.Recipes:Meta(d.recipe)
+        local icon = meta.icon and ("|T" .. meta.icon .. ":16:16|t ") or ""
+        local nameText = meta.hex and ("|c" .. meta.hex .. d.name .. "|r") or d.name
+        row.name:SetText(icon .. nameText .. (d.qty > 1 and T.Color(" x" .. d.qty, "warn") or "")
+          .. (d.mats and ("  |T" .. BAG_ICON .. ":13:13|t") or ""))
         row.level:SetText("")
+        if orderWaitsOnMe(d) then
+          local c = T.c.warn
+          row.bg:SetVertexColor(c[1], c[2], c[3], 0.10)
+        end
         local function nm(n)
           if n == "" then return T.Color("anyone", "muted") end
           if RL.Guild:IsMe(n) then return T.Color("you", "ok") end
@@ -994,7 +1052,8 @@ local function refreshGuild(p)
           return T.ClassColored(short:match("^(%S+)") or short, m and m.classFile) -- first name: the tooltip has the full one
         end
         row.zone:SetText(nm(d.from) .. T.Color("  >  ", "muted") .. nm(d.to))
-        row.rank:SetText(T.Color(RL.Orders.STATUS[d.status], ORDER_COLOR[d.status]))
+        row.rank:SetText(T.Color("• " .. RL.Orders.STATUS[d.status], ORDER_COLOR[d.status])
+          .. T.Color("  " .. shortAgo(d.upd), "muted"))
         row.ledger:SetText("")
         for k, a in ipairs(UI.OrderActions(d)) do
           local b = row["act" .. k]
@@ -1564,7 +1623,14 @@ local function assignTip(d)
     if d.role == "give" then
       GameTooltip:AddLine("Target: you give it to your target. Clear: no one.", m[1], m[2], m[3], true)
       GameTooltip:AddLine("Macro: casts " .. k.name .. " on them with one key, no targeting (/click " .. k.button .. ").", m[1], m[2], m[3], true)
-      GameTooltip:AddLine("When they ask, a big alert counts down to NOW with a sound.", inf[1], inf[2], inf[3], true)
+      if k.tell then
+        GameTooltip:AddLine("It also whispers them \"" .. k.tell .. "\"; their Nemux Ledger shows who gave it.", inf[1], inf[2], inf[3], true)
+      else
+        GameTooltip:AddLine("When they ask, a big alert counts down to NOW with a sound.", inf[1], inf[2], inf[3], true)
+      end
+    elseif d.role == "any" then
+      GameTooltip:AddLine("For dungeons and anyone: casts on your friendly target (or you) and says it in group chat.", m[1], m[2], m[3], true)
+      GameTooltip:AddLine("Make it in a raid for raid chat, in a party for party chat.", inf[1], inf[2], inf[3], true)
     elseif d.role == "get" then
       GameTooltip:AddLine("Ask now: tells " .. RL.Guild.Short(d.giver) .. " to cast it now (or when your "
         .. (k.trigger and k.trigger.name or "buff") .. " ends).", m[1], m[2], m[3], true)
@@ -1609,6 +1675,10 @@ function UI.AssignRow(row, d)
     end)
     if d.target then act(2, "Clear", function() As:Set(d.kind, nil) end) end
     act(3, "Macro", function() As:MakeMacro(d.kind, "give") end)
+  elseif d.role == "any" then
+    row.name:SetText(row.name:GetText() .. T.Color("  (any)", "muted"))
+    row.zone:SetText(T.Color("to  ", "muted") .. T.Color("your target", "silver"))
+    act(3, "Macro", function() As:MakeMacro(d.kind, "any") end)
   elseif d.role == "get" then
     row.zone:SetText(T.Color("from  ", "muted") .. who(d.giver, d.classFile, d.online))
     act(1, "Ask now", function() As:Request(d.kind) end)
@@ -2089,8 +2159,17 @@ local function buildLoot(p)
   p.sub:SetWidth(600)
   p.sub:SetWordWrap(false)
 
-  p.search = T.SearchBox(p, 220, "Player or item...", function() p.offset = 0; UI:Refresh() end)
+  p.search = T.SearchBox(p, 200, "Player or item...", function() p.offset = 0; UI:Refresh() end)
   p.search:SetPoint("TOPLEFT", 0, -38)
+  -- Items: every award. Players: who got how much. Raids: grouped by raid night.
+  p.mode = "items"
+  p.modeBtns = {}
+  for k, v in ipairs({ { "items", "Items" }, { "players", "Players" }, { "raids", "Raids" } }) do
+    local b = T.Button(p, v[2], 70, 20, function() p.mode = v[1]; p.offset = 0; UI:Refresh() end)
+    b:SetPoint("TOPLEFT", 208 + (k - 1) * 74, -38)
+    b.mode = v[1]
+    p.modeBtns[k] = b
+  end
   p.week = Check(p, "This week only",
     function() return RL.charDB.lootWeekOnly end,
     function(v) RL.charDB.lootWeekOnly = v; p.offset = 0; UI:Refresh() end)
@@ -2122,7 +2201,22 @@ local function buildLoot(p)
       row[key] = fs
     end
     row:SetScript("OnEnter", function(self)
-      local link = self.data and RL.Loot:LinkFor(self.data)
+      local d0 = self.data
+      if d0 and d0.player then
+        local m = T.c.muted
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(RL.Guild.Short(d0.to), 1, 1, 1)
+        for k, e in ipairs(d0.items) do
+          if k > 12 then GameTooltip:AddLine("+" .. (#d0.items - 12) .. " more", m[1], m[2], m[3]); break end
+          GameTooltip:AddDoubleLine(RL.Loot:LinkFor(e) or RL.Loot:ItemName(e),
+            (e.ts and e.ts > 0 and date("%d %b", math.floor(e.ts)) or "") .. "  " .. RL.Loot:TagText(e), 1, 1, 1, m[1], m[2], m[3])
+        end
+        GameTooltip:AddLine("Click: show only their items", m[1], m[2], m[3])
+        GameTooltip:Show()
+        return
+      end
+      if d0 and d0.header then return end
+      local link = d0 and RL.Loot:LinkFor(d0)
       if not link then return end
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip:SetHyperlink(link)
@@ -2140,7 +2234,16 @@ local function buildLoot(p)
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row:SetScript("OnClick", function(self)
-      local link = self.data and RL.Loot:LinkFor(self.data)
+      local d0 = self.data
+      if d0 and d0.player then
+        p.mode = "items"
+        p.search:SetText(RL.Guild.Short(d0.to))
+        p.offset = 0
+        UI:Refresh()
+        return
+      end
+      if d0 and d0.header then return end
+      local link = d0 and RL.Loot:LinkFor(d0)
       if link and IsShiftKeyDown and IsShiftKeyDown() and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
     end)
     p.rows[i] = row
@@ -2154,7 +2257,7 @@ local function buildLoot(p)
   p.more:SetPoint("BOTTOMRIGHT", -4, 0)
   p.note = T.Text(p, 10, "muted")
   p.note:SetPoint("BOTTOMLEFT", 4, 0)
-  p.note:SetText("Read from your loot addon. Nemux Ledger never hands out loot.")
+  p.note:SetText("Players: click one to see their items  ·  read from your loot addon, Nemux Ledger never hands out loot")
 
   p:EnableMouseWheel(true)
   p:SetScript("OnMouseWheel", function(_, delta)
@@ -2169,9 +2272,12 @@ local function refreshLoot(p)
   local q = p.search:GetText() or ""
   local since = RL.charDB.lootWeekOnly and RL.Boards:WeekStart() or nil
   local list = Lt:List(q, since)
+  local items = #list
+  for _, b in ipairs(p.modeBtns) do b:SetActive(b.mode == p.mode) end
+  if p.mode == "players" then list = Lt:ByPlayer(list) elseif p.mode == "raids" then list = Lt:ByRaid(list) end
   local sources = Lt:Sources()
   if #sources > 0 then
-    p.sub:SetText(string.format("%d items  ·  listening to %s", #list, table.concat(sources, ", ")))
+    p.sub:SetText(string.format("%d items  ·  listening to %s", items, table.concat(sources, ", ")))
   else
     p.sub:SetText(T.Color("No loot addon found. Install RCLootCouncil or Gargul and awards show up here.", "warn"))
   end
@@ -2180,9 +2286,24 @@ local function refreshLoot(p)
   for i, row in ipairs(p.rows) do
     local e = list[i + p.offset]
     row.data = e
-    if e then
+    if e and e.player then
+      local member = G.byName[G.FullName(e.to) or ""]
+      row.when:SetText(date("%d %b", math.floor(e.last.ts or 0)))
+      row.item:SetText(G:IsMe(e.to) and T.Color("you", "ok") or T.ClassColored(G.Short(e.to), member and member.classFile))
+      row.to:SetText(T.Color(e.n .. (e.n == 1 and " item" or " items"), "silver"))
+      row.tag:SetText(T.Color("MS " .. e.ms, "ok") .. T.Color("  ·  ", "muted") .. T.Color("OS " .. e.os, "warn"))
+      row.boss:SetText(Lt:LinkFor(e.last) or Lt:ItemName(e.last))
+      row:Show()
+    elseif e and e.header then
+      row.when:SetText(T.Color(date("%d %b", math.floor(e.ts - 6 * 3600)), "warn"))
+      row.item:SetText(T.Color(e.instance or "Raid", "warn"))
+      row.to:SetText(T.Color(e.n .. (e.n == 1 and " item" or " items"), "muted"))
+      row.tag:SetText("")
+      row.boss:SetText(T.Color(table.concat(e.bosses, ", "), "muted"))
+      row:Show()
+    elseif e then
       row.when:SetText(e.ts and e.ts > 0 and date("%d %b", math.floor(e.ts)) or "?")
-      row.item:SetText(Lt:LinkFor(e) or Lt:ItemName(e))
+      row.item:SetText((p.mode == "raids" and "   " or "") .. (Lt:LinkFor(e) or Lt:ItemName(e)))
       local member = G.byName[G.FullName(e.to)]
       row.to:SetText(G:IsMe(e.to) and T.Color("you", "ok") or T.ClassColored(G.Short(e.to), member and member.classFile))
       row.tag:SetText(Lt:TagText(e))
@@ -2584,10 +2705,18 @@ function UI:ShowView(tab, view)
   self:Refresh()
 end
 
+-- query: a player or item to search; "players" / "raids" pick the grouping.
 function UI:ShowLoot(query)
   self:Show("loot")
   local p = panes.loot
-  if p and query then p.search:SetText(query); p.offset = 0; self:Refresh() end
+  if not p then return end
+  if query == "players" or query == "raids" or query == "items" then
+    p.mode = query
+    query = ""
+  end
+  if query then p.search:SetText(query) end
+  p.offset = 0
+  self:Refresh()
 end
 
 function UI:Toggle()

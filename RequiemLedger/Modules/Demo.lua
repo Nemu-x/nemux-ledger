@@ -89,7 +89,7 @@ function Demo:Start()
     guild = GUILD,
     db = RL.db, charDB = RL.charDB,
     g = { members = G.members, byName = G.byName, peers = G.peers, info = G.info, online = G.online, total = G.total },
-    raid = RL.Raids.current, ready = RL.Raids.ready,
+    raid = RL.Raids.current, ready = RL.Raids.ready, mapPos = RL.Map and RL.Map.pos,
   }
   local pools = recipePools(RL.db, RL.charDB)
   local db = deepcopy(RL.db)
@@ -110,6 +110,7 @@ function Demo:Start()
     members[#members + 1] = row
     byName[key] = row
   end
+  RL.demo.keys, RL.demo.me = keys, me and me.name
   G.members, G.byName, G.peers = members, byName, {}
   G.info = { name = GUILD, rank = "Raider", rankIndex = 2 }
   G.total, G.online = #members, 0
@@ -141,6 +142,15 @@ function Demo:Start()
       if (def.id * 7 + i * 3) % 10 < (MEMBERS[i][4] >= 60 and 7 or 3) then feats.ids[def.id] = true end
     end
     db.guildFeats[key] = feats
+  end
+
+  -- Where the online ones are, on the world map
+  if RL.Map then
+    local where = { [1] = { 1453, 0.62, 0.71 }, [2] = { 1455, 0.31, 0.62 }, [3] = { 1428, 0.29, 0.35 }, [4] = { 1452, 0.60, 0.37 },
+      [5] = { 1450, 0.46, 0.38 }, [7] = { 1448, 0.51, 0.82 }, [10] = { 1423, 0.75, 0.53 }, [11] = { 1434, 0.27, 0.77 },
+      [14] = { 1431, 0.74, 0.46 } }
+    RL.Map.pos = {}
+    for i, p in pairs(where) do RL.Map.pos[keys[i]] = { map = p[1], x = p[2], y = p[3], at = GetTime() + 3600 } end
   end
 
   -- Profession cooldowns
@@ -241,15 +251,163 @@ end
 function Demo:Stop()
   local d = RL.demo
   if not d then return end
+  self.sim, RL.Raids.sim = nil, nil
   local G = RL.Guild
   RL.db, RL.charDB = d.db, d.charDB
   G.members, G.byName, G.peers, G.info, G.online, G.total = d.g.members, d.g.byName, d.g.peers, d.g.info, d.g.online, d.g.total
   RL.Raids.current, RL.Raids.ready = d.raid, d.ready
+  if RL.Map then RL.Map.pos = d.mapPos or {} end
   RL.demo = nil
   RL.Theme.ApplyTheme(RL.db.theme)
   RL:Print("Demo mode off: back to your guild.")
   G:RequestRoster()
   self:Changed()
+end
+
+-- ---------------------------------------------------------------------------
+-- Raid test (/rq demo raid): a raid night in about a minute, inside demo mode.
+-- It goes through the real code: the Raids module gets the encounter starts
+-- and ends the game would send, guild mates' deaths and ready check reports
+-- come in as their messages would, and the awards go through the same
+-- functions RCLootCouncil's "history" message and Gargul's award event call.
+-- ---------------------------------------------------------------------------
+local SIM_STEP = 3
+-- itemID, name, quality colour, boss
+local SIM_LOOT = {
+  { 17109, "Choker of Enlightenment", "ffa335ee" },
+  { 18875, "Salamander Scale Pants", "ffa335ee" },
+  { 17069, "Striker's Mark", "ffa335ee" },
+  { 16867, "Legplates of Might", "ffa335ee" },
+  { 17065, "Medallion of Steadfast Might", "ffa335ee" },
+}
+
+local function simLink(l)
+  if C_Item and C_Item.GetItemInfo then
+    local ok, _, link = pcall(C_Item.GetItemInfo, l[1])
+    if ok and type(link) == "string" then return link end
+  end
+  return "|c" .. l[3] .. "|Hitem:" .. l[1] .. "::::::::60:::::|h[" .. l[2] .. "]|h|r"
+end
+
+function Demo:SimRaid()
+  if self.sim then RL:Print("The raid test is already running.") return end
+  if not RL.demo then self:Start() end
+  local token = {}
+  self.sim = token
+  local T, Rd, L, G = RL.Theme, RL.Raids, RL.Loot, RL.Guild
+  local keys = RL.demo.keys
+  local function say(fmt, ...) RL:Print(T.Color("[Raid test] ", "info") .. fmt, ...) end
+  local function rclc(n, l, winner, response, color, boss)
+    local now = math.floor(GetServerTime())
+    return L.OnRCLCHistory({ G.Short(winner), {
+      id = now .. "-" .. n, lootWon = simLink(l), response = response, responseID = response == "Offspec" and 2 or 1,
+      color = color, boss = boss, instance = "Molten Core", votes = 3, date = date("%Y/%m/%d"), time = date("%H:%M:%S"),
+    } }, G.Short(keys[1]))
+  end
+  local function death(i)
+    local key = keys[i]
+    local peer = G.peers[key] or {}
+    peer.deaths = (peer.deaths or 0) + 1
+    G.peers[key] = peer
+    RL:Fire("RL_PEER_DEATH", key, peer.deaths, "raid")
+  end
+  -- An older Magmadar record, so this kill beats it.
+  if not RL.db.raidRecords[664] then RL.db.raidRecords[664] = { secs = 241, ts = GetServerTime() - 14 * 86400, name = "Magmadar" } end
+
+  local steps = {
+    function()
+      say("Entering Molten Core with 14 guild mates.")
+      Rd.sim = { name = "Molten Core", id = 409 }
+      Rd:Begin()
+      local s = Rd.current
+      if s then
+        for i, key in ipairs(keys) do if MEMBERS[i][4] >= 54 then s.roster[key] = true end end
+        s.size = 20
+      end
+      RL.UI:ShowView("raids", "history")
+    end,
+    function()
+      say("Ready check: guild mates report their buffs.")
+      Rd.ready = { at = math.floor(GetServerTime()), by = {} }
+      local st = { "o", "o", "s", "m" }
+      for i = 1, 9 do
+        Rd.OnMessage(keys[i], G.Short(keys[i]), "RAID", string.format("Y|1|%s|food:%s,flask:%s,elixir:o,weapon:%s,potions:o",
+          RL.version, st[(i % 4) + 1], i % 3 == 0 and "m" or "o", st[((i + 1) % 4) + 1]))
+      end
+      RL.UI:ShowView("raids", "ready")
+    end,
+    function()
+      say("Pull: Lucifron.")
+      Rd:EncounterStart(663, "Lucifron", GetTime() - (95 - SIM_STEP))
+    end,
+    function()
+      say("Two deaths, then a wipe.")
+      death(3); death(10)
+      Rd:EncounterEnd(663, "Lucifron", 0)
+      RL.UI:ShowView("raids", "history")
+    end,
+    function()
+      say("Pull: Lucifron again.")
+      Rd:EncounterStart(663, "Lucifron", GetTime() - (252 - SIM_STEP))
+    end,
+    function()
+      say("Lucifron dies (4:12). A guild first kill.")
+      Rd:EncounterEnd(663, "Lucifron", 1)
+      L:BossKilled("Lucifron")
+    end,
+    function()
+      say("Loot from RCLootCouncil: two items.")
+      rclc(1, SIM_LOOT[1], keys[2], "Mainspec/Need", { 0.1, 1, 0.1 }, "Lucifron")
+      rclc(2, SIM_LOOT[2], keys[5], "Offspec", { 1, 0.8, 0.2 }, "Lucifron")
+      RL.UI:Show("loot")
+    end,
+    function()
+      say("Pull: Magmadar.")
+      Rd:EncounterStart(664, "Magmadar", GetTime() - (188 - SIM_STEP))
+      death(7)
+    end,
+    function()
+      say("Magmadar dies (3:08): faster than the guild record.")
+      Rd:EncounterEnd(664, "Magmadar", 1)
+      L:BossKilled("Magmadar")
+      RL.UI:ShowView("raids", "history")
+    end,
+    function()
+      say("Loot from Gargul: a soft reserve and a main spec roll.")
+      local now = math.floor(GetServerTime())
+      L.OnGargulAward({ checksum = "SIM" .. now .. "a", itemID = SIM_LOOT[3][1], itemLink = simLink(SIM_LOOT[3]),
+        awardedTo = G.Short(keys[10]), awardedBy = G.Short(keys[1]), SR = true, OS = false, timestamp = now })
+      L.OnGargulAward({ checksum = "SIM" .. now .. "b", itemID = SIM_LOOT[4][1], itemLink = simLink(SIM_LOOT[4]),
+        awardedTo = G.Short(keys[3]), awardedBy = G.Short(keys[1]), SR = false, OS = false, timestamp = now })
+      if RL.demo.me then
+        rclc(3, SIM_LOOT[5], RL.demo.me, "Mainspec/Need", { 0.1, 1, 0.1 }, "Magmadar")
+      end
+      RL.UI:Show("loot")
+    end,
+    function()
+      say("Leaving the raid. Done: see Raids > History and Attendance, and the Loot tab. %s ends demo mode.",
+        T.Color("/rq demo", "info"))
+      Rd.sim = nil
+      Rd:End()
+      Demo.sim = nil
+      RL.UI:ShowView("raids", "history")
+    end,
+  }
+  local i = 0
+  local function nextStep()
+    if Demo.sim ~= token or not RL.demo then return end
+    i = i + 1
+    local ok, err = pcall(steps[i])
+    if not ok then
+      say("step %d failed: %s", i, tostring(err))
+      Rd.sim, Demo.sim = nil, nil
+      return
+    end
+    if i < #steps then C_Timer.After(SIM_STEP, nextStep) end
+  end
+  say("A raid night in about %d seconds. Watch the Raids and Loot tabs.", #steps * SIM_STEP)
+  nextStep()
+  return true
 end
 
 function Demo:Toggle()

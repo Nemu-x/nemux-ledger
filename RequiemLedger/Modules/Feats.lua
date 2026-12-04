@@ -169,9 +169,7 @@ function F:Earn(id, silent)
     local T = RL.Theme
     local text = "Feat earned: " .. def.name
     RL:Print("%s %s", T.Color(text, "ok"), T.Color("(" .. def.desc .. ")", "muted"))
-    if RaidNotice_AddMessage and RaidWarningFrame then
-      pcall(RaidNotice_AddMessage, RaidWarningFrame, text, { r = T.c.ok[1], g = T.c.ok[2], b = T.c.ok[3] })
-    end
+    RL.Notify.Shout(text, "ok")
     self:Share("GUILD")
     RL:Fire("RL_FEAT_EARNED", id)
   end

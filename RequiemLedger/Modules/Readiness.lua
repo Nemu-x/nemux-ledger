@@ -336,14 +336,7 @@ function R:Remind(res)
   local text = title .. (hint ~= "" and (" " .. hint) or "")
   local T = RL.Theme
   RL:Print(T.Color(text, "warn"))
-  local c = T.c.warn
-  local shown = false
-  if RaidNotice_AddMessage and RaidWarningFrame then
-    shown = pcall(RaidNotice_AddMessage, RaidWarningFrame, text, { r = c[1], g = c[2], b = c[3] })
-  end
-  if not shown and UIErrorsFrame then
-    pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, text, c[1], c[2], c[3])
-  end
+  RL.Notify.Shout(text, "warn")
   if RL.charDB.readiness.remindSound and PlaySound then
     pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959)
   end

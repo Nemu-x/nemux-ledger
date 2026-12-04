@@ -44,7 +44,9 @@ end
 -- ---------------------------------------------------------------------------
 -- Sessions
 -- ---------------------------------------------------------------------------
+-- Rd.sim = { name, id }: the raid test (/rq demo raid) stands in for the zone.
 local function inRaid()
+  if Rd.sim then return Rd.sim.name, Rd.sim.id end
   local kind, name, instanceID = RL.Context:Instance()
   if kind ~= "raid" then return nil end
   return name, instanceID
@@ -114,11 +116,12 @@ local function boss(s, id, name)
   return b
 end
 
-function Rd:EncounterStart(id, name)
+-- started: GetTime() of the pull, when not now (the raid test runs fast).
+function Rd:EncounterStart(id, name, started)
   if not num(id) then return end
   if not self.current then self:Begin() end
   if not self.current then return end
-  pull = { id = id, name = (not secret(name)) and name or nil, start = GetTime() }
+  pull = { id = id, name = (not secret(name)) and name or nil, start = started or GetTime() }
   boss(self.current, id, pull.name)
   self:SnapshotRoster()
 end

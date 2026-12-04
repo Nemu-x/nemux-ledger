@@ -81,22 +81,40 @@ function O.OnMessage(who, _, _, msg)
   return version
 end
 
--- Chat lines for what matters to me.
+local function openOrders() RL.UI:ShowView("profs", "orders") end
+
+-- A card on screen (click: open Orders) and a chat line, for what matters to me.
+local function tell(o, color, title, text, sound)
+  RL:Print("%s %s", title, RL.Theme.Color(text, "muted"))
+  if not RL.Notify then return end
+  local meta = RL.Recipes:Meta(o.recipe)
+  RL.Notify.Toast({ key = "order:" .. o.id, icon = meta.icon, title = title, color = color, secs = 10, sound = sound,
+    text = text .. "  ·  click to open", onClick = openOrders })
+end
+
 function O:Notify(old, new)
   local T = RL.Theme
   local name = RL.Recipes:RecipeName(new.recipe) .. (new.qty > 1 and (" x" .. new.qty) or "")
   local function who(n) return T.ClassColored(G().Short(n), (G().byName[G().FullName(n) or ""] or {}).classFile) end
   if (not old or old.status ~= new.status) and self:IsMine(new) then
-    if new.status == "A" then RL:Print("%s accepted your request: %s.", who(new.to), name)
-    elseif new.status == "D" then RL:Print("%s marked your request done: %s. Check your mail or trade.", who(new.to), name)
-    elseif new.status == "N" then RL:Print("%s can't make %s right now.", who(new.to), name) end
-  elseif new.status == "O" and (not old or old.status ~= "O") and self:CanCraft(new) and not self:IsMine(new) then
-    RL:Print("%s asks %s to craft %s%s. %s", who(new.from), self:IsForMe(new) and "you" or "the guild", name,
-      new.mats and " (brings reagents)" or "", T.Color("/rq orders", "info"))
-    if PlaySound and SOUNDKIT and SOUNDKIT.TELL_MESSAGE then pcall(PlaySound, SOUNDKIT.TELL_MESSAGE) end
+    if new.status == "A" then tell(new, "info", who(new.to) .. " accepted your request", name)
+    elseif new.status == "D" then tell(new, "ok", who(new.to) .. " made your " .. name, "Check your mail or trade.", true)
+    elseif new.status == "N" then tell(new, "bad", who(new.to) .. " can't make it now", name) end
+  elseif new.status == "O" and self:CanCraft(new) and not self:IsMine(new)
+    and (not old or old.status ~= "O" or old.qty ~= new.qty) then
+    tell(new, "warn", who(new.from) .. (self:IsForMe(new) and " asks you to craft" or " asks the guild to craft"),
+      name .. (new.mats and "  ·  brings reagents" or ""), true)
   elseif new.status == "X" and old and old.status ~= "X" and self:IsForMe(new) then
-    RL:Print("%s cancelled the request for %s.", who(new.from), name)
+    tell(new, "muted", who(new.from) .. " cancelled a request", name)
   end
+end
+
+-- After login or a battleground: one card for everything waiting.
+function O:Remind()
+  local n = self:Waiting()
+  if n == 0 or not RL.Notify then return end
+  RL.Notify.Toast({ key = "orders", icon = "Interface\\Icons\\INV_Misc_Note_01", color = "warn", secs = 12, sound = true,
+    title = n .. " crafting request" .. (n > 1 and "s" or "") .. " for you", text = "Click to open Orders", onClick = openOrders })
 end
 
 -- ---------------------------------------------------------------------------
@@ -254,4 +272,15 @@ RL:On("RL_HELLO_SENT", function()
       if not CLOSED[o.status] and (O:IsMine(o) or O:IsForMe(o)) then O:Send(o) end
     end
   end)
+  C_Timer.After(20, function() O:Remind() end)
+end)
+
+-- Guild messages don't reach me on a battleground or in an arena. Coming back
+-- out, say hello again: guild mates answer with the requests I missed.
+local wasAway = false
+RL:On("PLAYER_ENTERING_WORLD", function()
+  local _, kind = GetInstanceInfo()
+  local away = kind == "pvp" or kind == "arena"
+  if wasAway and not away then C_Timer.After(5, function() RL.Guild:SayHello(true) end) end
+  wasAway = away
 end)

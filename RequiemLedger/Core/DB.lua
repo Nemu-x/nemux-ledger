@@ -34,6 +34,7 @@ local CHAR_DEFAULTS = {
     guildAlerts = true,      -- "X kissed the floor" when a guild mate with the addon dies
   },
   minimap = { hide = false },
+  map = { show = true, share = true }, -- guild mates on the world map (Modules/Map.lua)
   profLinks = {},            -- [skillLine] = my own profession link, shared with the guild
   guild = { showOffline = false },
   dings = { alerts = true, milestonesOnly = false },

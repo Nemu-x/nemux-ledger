@@ -248,13 +248,21 @@ function Compat.ItemName(itemID)
   return nil
 end
 
+-- Asks the game to load an item's data. Each item is asked for at most once a
+-- minute: an item the server never sends (not in this game) would otherwise be
+-- asked for on every redraw, and every answer starts another redraw.
+local asked = {} -- [itemID] = GetTime() of the last request
+local ASK_AGAIN = 60
 function Compat.RequestItem(itemID)
+  if type(itemID) ~= "number" then return false end
   if C_Item and C_Item.IsItemDataCachedByID and C_Item.RequestLoadItemDataByID then
-    if not C_Item.IsItemDataCachedByID(itemID) then
-      pcall(C_Item.RequestLoadItemDataByID, itemID)
-      return false
-    end
-    return true
+    local ok, cached = pcall(C_Item.IsItemDataCachedByID, itemID)
+    if ok and cached then return true end
+    local last = asked[itemID]
+    if last and GetTime() - last < ASK_AGAIN then return false end
+    asked[itemID] = GetTime()
+    pcall(C_Item.RequestLoadItemDataByID, itemID)
+    return false
   end
   return true
 end

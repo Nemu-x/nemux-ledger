@@ -299,23 +299,23 @@ test("warn time is per buff and can be changed", function()
 end)
 
 test("reminder: shown once per buff, again for a new buff", function()
-  reset(); wipe(__notices); wipe(__sounds)
+  reset(); wipe(RL.Notify.shouts); wipe(__sounds)
   __P.buffs = { buff("Well Fed", 555, 200) }; eval()
-  eq(#__notices, 1); eq(__notices[1], "Food runs out in 3 min"); eq(#__sounds, 1)
+  eq(#RL.Notify.shouts, 1); eq(RL.Notify.shouts[1], "Food runs out in 3 min"); eq(#__sounds, 1)
   __advance(30); eval()
-  eq(#__notices, 1)
+  eq(#RL.Notify.shouts, 1)
   __P.buffs = { buff("Well Fed", 555, 250) }; eval() -- ate again
-  eq(#__notices, 2)
+  eq(#RL.Notify.shouts, 2)
 end)
 
 test("reminder: off means silent; untracked checks never remind", function()
-  reset(); wipe(__notices)
+  reset(); wipe(RL.Notify.shouts)
   RL.charDB.readiness.remind = false
   __P.buffs = { buff("Well Fed", 555, 100) }; eval()
-  eq(#__notices, 0)
+  eq(#RL.Notify.shouts, 0)
   RL.charDB.readiness.remind = true
   __P.weapon = 60; eval() -- weapon oil is not tracked solo
-  for _, n in ipairs(__notices) do assert(not n:find("Weapon"), n) end
+  for _, n in ipairs(RL.Notify.shouts) do assert(not n:find("Weapon"), n) end
 end)
 
 test("guild: roster scan counts members and online", function()
@@ -1229,7 +1229,8 @@ test("orders: I ask Friend for a craft; they accept and finish it; I see each st
   eq(from("Sleepy", "D", o.upd + 50), nil)                                  -- not a party
   eq(from("Friend", "O", o.upd + 60), nil)                                  -- only the requester opens
   eq(from("Friend", "D", o.upd + 70), "0.7.0")
-  assert(table.concat(__chat, " ", math.max(1, #__chat - 3)):find("marked your request done", 1, true))
+  assert(table.concat(__chat, " ", math.max(1, #__chat - 3)):find("made your", 1, true))
+  assert(RL.Notify.Find("order:" .. o.id), "a card on screen")
   assert(RL.Feats:Has(56), "First Order feat")
   eq(from("Friend", "A", o.upd + 80), "0.7.0")                              -- done never reopens
   eq(RL.db.orders[o.id].status, "D")
@@ -1501,14 +1502,14 @@ test("assign: a priest gives Power Infusion to a mage; the mage asks; the priest
   assert(As.alert and As.alert.kind == "pi", "alert up")
   local ack = __sent[#__sent]
   eq(ack.msg, "B|1|" .. RL.version .. "|k|pi"); eq(ack.channel, "WHISPER"); eq(ack.target, "Friend")
-  local notices = #__notices
+  local notices = #RL.Notify.shouts
   __advance(5); As:Tick()
-  eq(#__notices, notices, "not yet")
+  eq(#RL.Notify.shouts, notices, "not yet")
   __advance(8); As:Tick()
-  eq(#__notices, notices + 1, "NOW")
-  assert(__notices[#__notices]:find("Power Infusion > Friend", 1, true), __notices[#__notices])
+  eq(#RL.Notify.shouts, notices + 1, "NOW")
+  assert(RL.Notify.shouts[#RL.Notify.shouts]:find("Power Infusion > Friend", 1, true), RL.Notify.shouts[#RL.Notify.shouts])
   __advance(1); As:Tick()
-  eq(#__notices, notices + 1, "once")
+  eq(#RL.Notify.shouts, notices + 1, "once")
   __fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 10060)    -- I cast it: the alert goes
   eq(As.alert, nil)
 
@@ -1531,10 +1532,21 @@ test("assign: a priest gives Power Infusion to a mage; the mage asks; the priest
   __fire("CHAT_MSG_WHISPER", "PI", "Sleepy-Forever")
   eq(As.alert, nil, "not my mage")
 
-  -- In combat the game hides the whisper: in a group, any whisper is a request.
+  -- In combat the game hides the whisper: a request only while my mage is in my group.
   __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   eq(As.alert, nil, "not in a group")
   __P.group = true
+  __P.units = { party1 = "Player-1-00000099" }
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(As.alert, nil, "my mage is not in the group: a stranger's whisper")
+  __P.units = { party1 = "Player-1-00000099", party2 = "Player-1-0000000F" }
+  -- The name is hidden but the GUID is readable: someone else's.
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET, "", "", "", "", 0, 0, "", 0, 1, "Player-1-00000099")
+  eq(As.alert, nil, "a readable GUID that is not my mage")
+  __P.instance = "pvp"
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(As.alert, nil, "never on a battleground")
+  __P.instance = "none"
   __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   assert(As.alert and As.alert.hidden and As.alert.who == nil, "hidden whisper alert")
   local at = As.alert.at
@@ -1545,13 +1557,13 @@ test("assign: a priest gives Power Infusion to a mage; the mage asks; the priest
   eq(As.OnMessage("Friend-Forever", "Friend", "PARTY", "B|1|0.7.0|r|pi|14"), "0.7.0")
   eq(As.alert.who, "Friend-Forever")
   __advance(15); As:Tick()
-  assert(__notices[#__notices]:find("Power Infusion > Friend", 1, true), __notices[#__notices])
+  assert(RL.Notify.shouts[#RL.Notify.shouts]:find("Power Infusion > Friend", 1, true), RL.Notify.shouts[#RL.Notify.shouts])
   As:Dismiss()
   __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   __advance(16); As:Tick()
-  assert(__notices[#__notices]:find("Power Infusion  NOW", 1, true), __notices[#__notices])
+  assert(RL.Notify.shouts[#RL.Notify.shouts]:find("Power Infusion  NOW", 1, true), RL.Notify.shouts[#RL.Notify.shouts])
   As:Dismiss()
-  __P.group = nil
+  __P.group, __P.units = nil, nil
 
   SlashCmdList.REQUIEMLEDGER("assign pi off")
   eq(RL.charDB.assign.pi, nil)
@@ -1619,6 +1631,216 @@ test("assign: the mage side - who gives me what, asking now or after Arcane Powe
   __P.buffs = {}
   RL.db.assign["Friend-Forever"] = nil
   UnitClass = hadClass
+end)
+
+test("assign: a druid's Innervate - a whisper to the assigned healer, a toast for them, a macro for anyone", function()
+  local As = RL.Assign
+  local hadClass = UnitClass
+  UnitClass = function() return "Druid", "DRUID" end
+  RL.Guild:ScanRoster()
+
+  -- Two rows: the assigned player, and "any" for dungeons.
+  local rows = As:Rows()
+  eq(rows[1].section, "YOU GIVE")
+  eq(rows[2].role, "give"); eq(rows[2].kind, "inn")
+  eq(rows[3].role, "any"); eq(rows[3].kind, "inn")
+  RL.UI:ShowView("raids", "assign")
+
+  -- No one assigned: the macro just casts. Assigned: it whispers them by full name.
+  eq(As:MacroBody("inn", "give"):find("/w", 1, true), nil)
+  SlashCmdList.REQUIEMLEDGER("assign inn friend")
+  eq(RL.charDB.assign.inn, "Friend-Forever")
+  local body = As:MacroBody("inn", "give")
+  assert(body:find("/click NemuxInnervate LeftButton 1\n/click NemuxInnervate\n/w Friend Innervate on you!", 1, true), body)
+
+  -- Any: friendly target or me, told in party chat (raid chat in a raid).
+  body = As:MacroBody("inn", "any")
+  assert(body:find("/cast [help,nodead][@player] Spell 29166\n/p Innervate on %t", 1, true), body)
+  __P.raid = true
+  assert(As:MacroBody("inn", "any"):find("\n/raid Innervate on %t", 1, true))
+  __P.raid = nil
+  SlashCmdList.REQUIEMLEDGER("assign inn off")
+
+  -- The healer (a priest) gets the whisper: a toast, not the big alert.
+  UnitClass = function() return "Priest", "PRIEST" end
+  RL.Guild:ScanRoster()
+  As.OnMessage("Friend-Forever", "Friend", "GUILD", "B|1|0.7.0|a|inn:Tester Ironside-CAMWOWEU4Realm8PvP")
+  __fire("CHAT_MSG_WHISPER", "Innervate on you!", "Friend-Forever")
+  local toast = RL.Notify.Find("assign")
+  assert(toast, "toast")
+  assert(toast.title:GetText():find("Innervate", 1, true), toast.title:GetText())
+  eq(As.alert, nil, "no big alert")
+  __advance(5); toast.scripts.OnUpdate(toast)
+  eq(RL.Notify.Find("assign"), nil, "gone after a few seconds")
+
+  -- In combat the whisper is hidden: a toast while my druid is in my group.
+  __P.group = true
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(RL.Notify.Find("assign"), nil, "the druid is not in my group")
+  __P.units = { party1 = "Player-1-0000000F" }
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  toast = RL.Notify.Find("assign")
+  assert(toast, "hidden whisper toast")
+  eq(As.alert, nil)
+  toast:Hide()
+  __P.group, __P.units = nil, nil
+
+  RL.db.assign["Friend-Forever"] = nil
+  UnitClass = hadClass
+end)
+
+test("orders: back from a battleground, hello again to get missed requests; shouts are our own frame", function()
+  __P.instance = "pvp"; __fire("PLAYER_ENTERING_WORLD")
+  __advance(120); __sent = {}
+  __P.instance = "none"; __fire("PLAYER_ENTERING_WORLD")
+  __advance(6); __runTimers()
+  local hello = false
+  for _, m in ipairs(__sent) do if m.channel == "GUILD" and m.msg:find("^H|") then hello = true end end
+  assert(hello, "hello after the battleground")
+  -- Entering the world normally does not say hello again.
+  __sent = {}; __advance(120)
+  __fire("PLAYER_ENTERING_WORLD"); __advance(6); __runTimers()
+  for _, m in ipairs(__sent) do assert(not m.msg:find("^H|"), "no extra hello") end
+  assert(RL.Notify.Shout("Test", "ok"))
+  eq(RL.Notify.shouts[#RL.Notify.shouts], "Test")
+end)
+
+test("demo raid: a raid night through the real Raids and Loot code, then all of it goes away", function()
+  local realRaids, realLoot = #RL.db.raids, 0
+  for _ in pairs(RL.db.loot) do realLoot = realLoot + 1 end
+  SlashCmdList.REQUIEMLEDGER("demo raid")
+  assert(RL.demo, "demo mode on")
+  for _ = 1, 12 do __advance(3); __runTimers() end
+  eq(RL.Demo.sim, nil, "finished")
+  eq(RL.Raids.sim, nil)
+  eq(RL.Raids.current, nil, "left the raid")
+  local s = RL.db.raids[1]
+  eq(s.name, "Molten Core")
+  eq(#s.order, 2); eq(s.kills, 2); eq(s.wipes, 1); eq(s.deaths, 3)
+  eq(s.bosses[663].best, 252)
+  eq(RL.db.raidRecords[664].secs, 188, "a new guild record")
+  assert(RL.db.guildKills[663], "first kill")
+  local rclc, gargul = 0, 0
+  for _, e in pairs(RL.db.loot) do
+    if e.instance == "Molten Core" then rclc = rclc + 1 end
+    if e.source == "Gargul" then gargul = gargul + 1; eq(e.boss, "Magmadar") end
+  end
+  assert(rclc >= 2, "RCLC awards"); eq(gargul, 2)
+  local rows, nights = RL.Raids:Attendance(60)
+  assert(nights >= 1 and #rows > 0)
+  SlashCmdList.REQUIEMLEDGER("demo")
+  eq(RL.demo, nil)
+  eq(#RL.db.raids, realRaids, "real raids untouched")
+  local n = 0
+  for _ in pairs(RL.db.loot) do n = n + 1 end
+  eq(n, realLoot, "real loot untouched")
+end)
+
+test("map: my position goes to the guild (not from instances), theirs become dots", function()
+  local M = RL.Map
+  local pos = { x = 0.42, y = 0.58 }
+  C_Map = {
+    GetBestMapForUnit = function() return 1429 end,
+    GetPlayerMapPosition = function() return { GetXY = function() return pos.x, pos.y end } end,
+  }
+  local function flush() for _ = 1, 8 do __advance(1.5); __runTimers() end end -- the send queue spaces messages
+  local function sentM()
+    local out = {}
+    for _, m in ipairs(__sent) do if m.msg:find("^M|") then out[#out + 1] = m end end
+    return out
+  end
+  eq(RL.charDB.map.show, true, "on by default"); eq(RL.charDB.map.share, true)
+  __sent = {}; __advance(200)
+  M:Tick(); flush()
+  local s = sentM()
+  eq(#s, 1); eq(s[1].channel, "GUILD"); eq(s[1].msg, "M|1|" .. RL.version .. "|1429|420|580")
+  -- Standing still: nothing new until the idle time; moving: again after 20 s.
+  __sent = {}; __advance(10); M:Tick(); flush()
+  eq(#sentM(), 0)
+  pos.x = 0.5; __advance(10); M:Tick(); flush()
+  eq(#sentM(), 1)
+  -- Instances and "share off": nothing.
+  __sent = {}; __P.instance = "raid"; pos.x = 0.6; __advance(30); M:Tick(); flush()
+  eq(#sentM(), 0, "not from a raid")
+  __P.instance = "none"
+  SlashCmdList.REQUIEMLEDGER("map share off")
+  pos.x = 0.7; __advance(30); M:Tick(); flush()
+  eq(#sentM(), 0, "share off")
+  SlashCmdList.REQUIEMLEDGER("map share on")
+
+  -- A guild mate's position: a dot on the same map, dropped when old.
+  eq(M.OnMessage("Friend-Forever", "Friend", "GUILD", "M|1|0.8.0|1429|250|750"), "0.8.0")
+  eq(M.OnMessage("Friend-Forever", "Friend", "WHISPER", "M|1|0.8.0|1429|250|750"), nil)
+  eq(M.OnMessage("Friend-Forever", "Friend", "GUILD", "M|1|0.8.0|1429|2500|750"), nil)
+  local dots = M:DotsFor(1429)
+  eq(#dots, 1); eq(dots[1].x, 0.25); eq(dots[1].y, 0.75)
+  eq(#M:DotsFor(1453), 0, "another map, no way to place it")
+  __advance(400)
+  eq(#M:DotsFor(1429), 0, "stale")
+  SlashCmdList.REQUIEMLEDGER("map")
+  eq(RL.charDB.map.show, false)
+  SlashCmdList.REQUIEMLEDGER("map")
+  eq(RL.charDB.map.show, true)
+
+  -- Demo mode has its own dots and gives the real ones back.
+  M.pos["Friend-Forever"] = { map = 1429, x = 0.1, y = 0.1, at = GetTime() }
+  SlashCmdList.REQUIEMLEDGER("demo")
+  assert(M:Count() > 3, "demo dots")
+  SlashCmdList.REQUIEMLEDGER("demo")
+  assert(M.pos["Friend-Forever"], "real ones back")
+  M.pos = {}
+  C_Map = nil
+end)
+
+test("loot: an item the game never loads is asked for once, and other items' data never redraws the tab", function()
+  local cached, request, info = C_Item.IsItemDataCachedByID, C_Item.RequestLoadItemDataByID, C_Item.GetItemInfo
+  local asks, redraws = 0, 0
+  C_Item.IsItemDataCachedByID = function() return false end
+  C_Item.RequestLoadItemDataByID = function(id) if id == 999001 then asks = asks + 1 end end
+  C_Item.GetItemInfo = function() return nil end
+  RL.db.loot["T:1"] = { key = "T:1", ts = GetServerTime(), itemID = 999001, to = "Friend-Forever" }
+  RL:On("RL_LOOT_UPDATED", function() redraws = redraws + 1 end)
+  RL.UI:Show("loot")
+  for _ = 1, 50 do
+    __fire("ITEM_DATA_LOAD_RESULT", 999001, false) -- the answer: not loaded
+    RL.UI:Refresh()
+    __fire("ITEM_DATA_LOAD_RESULT", 12345, true)  -- someone else's item
+  end
+  __advance(1); __runTimers()
+  eq(asks, 1, "asked once")
+  assert(redraws <= 2, "redraws: " .. redraws)
+  RL.db.loot["T:1"] = nil
+  C_Item.IsItemDataCachedByID, C_Item.RequestLoadItemDataByID, C_Item.GetItemInfo = cached, request, info
+end)
+
+test("loot: grouped by player and by raid night", function()
+  local L = RL.Loot
+  local t = GetServerTime()
+  local list = {
+    { key = "a", ts = t, to = "Friend-Forever", itemID = 1, boss = "Magmadar", instance = "Molten Core" },
+    { key = "b", ts = t - 60, to = "Sleepy-Forever", itemID = 2, os = true, boss = "Lucifron", instance = "Molten Core" },
+    { key = "c", ts = t - 120, to = "Friend-Forever", itemID = 3, boss = "Lucifron", instance = "Molten Core" },
+    { key = "d", ts = t - 8 * 86400, to = "Friend-Forever", itemID = 4, os = true, boss = "Onyxia", instance = "Onyxia's Lair" },
+  }
+  local players = L:ByPlayer(list)
+  eq(#players, 2)
+  eq(players[1].to, "Friend-Forever"); eq(players[1].n, 3); eq(players[1].ms, 2); eq(players[1].os, 1)
+  eq(players[1].last.key, "a")
+  eq(players[2].n, 1); eq(players[2].os, 1)
+  local raids = L:ByRaid(list)
+  eq(#raids, 6)
+  assert(raids[1].header); eq(raids[1].instance, "Molten Core"); eq(raids[1].n, 3)
+  eq(table.concat(raids[1].bosses, ","), "Lucifron,Magmadar")
+  eq(raids[2].key, "a")
+  assert(raids[5].header); eq(raids[5].instance, "Onyxia's Lair")
+  -- The tab draws all three ways.
+  for _, e in ipairs(list) do RL.db.loot["X" .. e.key] = e end
+  SlashCmdList.REQUIEMLEDGER("loot players")
+  SlashCmdList.REQUIEMLEDGER("loot raids")
+  SlashCmdList.REQUIEMLEDGER("loot items")
+  SlashCmdList.REQUIEMLEDGER("loot friend")
+  SlashCmdList.REQUIEMLEDGER("loot ")
+  for _, e in ipairs(list) do RL.db.loot["X" .. e.key] = nil end
 end)
 
 test("prices: TSM when Auctionator is missing, or when chosen", function()

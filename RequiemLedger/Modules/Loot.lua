@@ -18,6 +18,7 @@ local L = RL:NewModule("Loot")
 RL.Loot = L
 
 local MAX_ENTRIES = 1000
+L.waiting = {} -- [itemID] = true: asked the game for it; redraw once it arrives
 local lastBoss -- { name, ts } of the last boss kill, to label awards
 
 -- ---------------------------------------------------------------------------
@@ -49,7 +50,7 @@ function L:LinkFor(e)
       e.link = link
       return link
     end
-    RL.Compat.RequestItem(e.itemID)
+    if not RL.Compat.RequestItem(e.itemID) then L.waiting[e.itemID] = true end
   end
   return nil
 end
@@ -111,6 +112,55 @@ function L:List(query, since)
   return out
 end
 
+-- Per player, from a List(): { to, n, ms, os, last, items }, most items first.
+function L:ByPlayer(list)
+  local by, out = {}, {}
+  for _, e in ipairs(list) do
+    local key = RL.Guild.Short(e.to)
+    local p = by[key]
+    if not p then
+      p = { player = true, to = e.to, n = 0, ms = 0, os = 0, last = e, items = {} }
+      by[key] = p
+      out[#out + 1] = p
+    end
+    p.n = p.n + 1
+    if e.os then p.os = p.os + 1 else p.ms = p.ms + 1 end
+    p.items[#p.items + 1] = e -- newest first, as the list is
+  end
+  table.sort(out, function(a, b)
+    if a.n ~= b.n then return a.n > b.n end
+    return RL.Guild.Short(a.to) < RL.Guild.Short(b.to)
+  end)
+  return out
+end
+
+-- Per raid night, from a List(): a heading { header, ts, instance, n, bosses }
+-- before that night's items. A raid after midnight belongs to the evening before.
+function L:ByRaid(list)
+  local groups, order = {}, {}
+  for _, e in ipairs(list) do
+    local key = date("%Y-%m-%d", math.floor((e.ts or 0) - 6 * 3600)) .. "|" .. (e.instance or "")
+    local g = groups[key]
+    if not g then
+      g = { head = { header = true, ts = e.ts or 0, instance = e.instance, n = 0, bosses = {}, seen = {} }, items = {} }
+      groups[key] = g
+      order[#order + 1] = g
+    end
+    g.head.n = g.head.n + 1
+    if e.boss and not g.head.seen[e.boss] then
+      g.head.seen[e.boss] = true
+      table.insert(g.head.bosses, 1, e.boss) -- the list is newest first: first boss first
+    end
+    g.items[#g.items + 1] = e
+  end
+  local out = {}
+  for _, g in ipairs(order) do
+    out[#out + 1] = g.head
+    for _, e in ipairs(g.items) do out[#out + 1] = e end
+  end
+  return out
+end
+
 -- ---------------------------------------------------------------------------
 -- Gargul
 -- ---------------------------------------------------------------------------
@@ -151,13 +201,20 @@ function L:ImportGargul()
   return n
 end
 
+-- One Gargul award (GL.ITEM_AWARDED / GL.ITEM_AWARD_EDITED payload).
+function L.OnGargulAward(a)
+  local e = fromGargul(a)
+  if e and e.to then L:Put(e) end
+  return e
+end
+
 local gargulHooked = false
 function L:HookGargul()
   if gargulHooked then return true end
   local G = _G.Gargul
   local ev = type(G) == "table" and G.Events
   if type(ev) ~= "table" or type(ev.register) ~= "function" then return false end
-  local function put(_, a) local e = fromGargul(a); if e then L:Put(e) end end
+  local function put(_, a) L.OnGargulAward(a) end
   local ok = pcall(ev.register, ev, "RequiemLedgerAwarded", "GL.ITEM_AWARDED", put)
   ok = pcall(ev.register, ev, "RequiemLedgerEdited", "GL.ITEM_AWARD_EDITED", put) and ok
   ok = pcall(ev.register, ev, "RequiemLedgerUnawarded", "GL.ITEM_UNAWARDED", function(_, a)
@@ -273,6 +330,14 @@ function L:ImportRCLC()
   return n
 end
 
+-- RCLC's "history" comm: data = { winner, historyEntry }.
+function L.OnRCLCHistory(data, sender)
+  if type(data) ~= "table" then return nil end
+  local e = L.FromRCLC(data[1], data[2], sender)
+  if e then L:Put(e) end
+  return e
+end
+
 local rclcHooked, rclcLive = false, false
 function L:HookRCLC()
   if rclcHooked then return true end
@@ -283,11 +348,7 @@ function L:HookRCLC()
   local okReq, Comms = pcall(function() return RC.Require("Services.Comms") end)
   local prefix = type(RC.PREFIXES) == "table" and RC.PREFIXES.MAIN or "RCLC"
   if okReq and type(Comms) == "table" and type(Comms.Subscribe) == "function" then
-    local ok1 = pcall(Comms.Subscribe, Comms, prefix, "history", function(data, sender)
-      if type(data) ~= "table" then return end
-      local e = L.FromRCLC(data[1], data[2], sender)
-      if e then L:Put(e) end
-    end)
+    local ok1 = pcall(Comms.Subscribe, Comms, prefix, "history", function(data, sender) L.OnRCLCHistory(data, sender) end)
     local ok2 = pcall(Comms.Subscribe, Comms, prefix, "delete_history", function(data)
       if type(data) == "table" and data[1] ~= nil then L:Remove("R:" .. tostring(data[1]):sub(1, 64)) end
     end)
@@ -345,11 +406,25 @@ RL:On("ADDON_LOADED", function(name)
     C_Timer.After(1, hookAll)
   end
 end)
+-- Awards right after a kill are labelled with this boss.
+function L:BossKilled(name)
+  if type(name) == "string" then lastBoss = { name = name, ts = GetServerTime() } end
+end
+
 RL:On("ENCOUNTER_END", function(_, name, _, _, success)
   if RL.Compat.IsSecret(success) or RL.Compat.IsSecret(name) then return end
-  if success == 1 and type(name) == "string" then lastBoss = { name = name, ts = GetServerTime() } end
+  if success == 1 then L:BossKilled(name) end
 end)
-RL:On("ITEM_DATA_LOAD_RESULT", function() RL:Fire("RL_LOOT_UPDATED") end)
+-- The game answers this for every item anyone asks about (bags, tooltips,
+-- other addons). Redraw only for items the loot log waits for, at most twice a second.
+local redrawSoon = false
+RL:On("ITEM_DATA_LOAD_RESULT", function(itemID)
+  if type(itemID) ~= "number" or RL.Compat.IsSecret(itemID) or not L.waiting[itemID] then return end
+  L.waiting[itemID] = nil
+  if redrawSoon then return end
+  redrawSoon = true
+  C_Timer.After(0.5, function() redrawSoon = false; RL:Fire("RL_LOOT_UPDATED") end)
+end)
 
 -- Short coloured label for the Response column: RCLC's own response text and
 -- colour when there is one ("Mainspec/Need" -> "Mainspec"), else MS/OS/SR.

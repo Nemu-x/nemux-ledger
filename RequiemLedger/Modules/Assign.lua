@@ -25,7 +25,11 @@ local AFTER_NOW = 10 -- the alert stays this long after "now"
 As.KINDS = {
   pi = { key = "pi", spell = 10060, name = "Power Infusion", class = "PRIEST", button = "NemuxPI", macro = "NL PI", word = "PI",
     trigger = { spell = 12042, name = "Arcane Power", secs = 15, class = "MAGE" } },
-  inn = { key = "inn", spell = 29166, name = "Innervate", class = "DRUID", button = "NemuxInnervate", macro = "NL Innervate", word = "Innervate" },
+  inn = { key = "inn", spell = 29166, name = "Innervate", class = "DRUID", button = "NemuxInnervate", macro = "NL Innervate", word = "Innervate",
+    -- The giver's macro whispers this to the assigned player; their addon shows a toast.
+    tell = "Innervate on you!",
+    -- A second macro for any situation (dungeons, randoms): target or self, told in group chat.
+    any = "NL Innervate Any" },
 }
 As.ORDER = { "pi", "inn" }
 
@@ -41,6 +45,27 @@ local function same(a, b)
   if not (a and b) then return false end
   local G = RL.Guild
   return a == b or G.Short(a) == G.Short(b)
+end
+
+-- The raid/party unit of a guild member who is in my group, or nil.
+local function groupUnit(name)
+  local row = name and RL.Guild.byName[name]
+  local guid = row and row.guid
+  if not str(guid) then return nil end
+  local prefix, n
+  if IsInRaid() then prefix, n = "raid", 40 elseif IsInGroup() then prefix, n = "party", 4 else return nil end
+  for i = 1, n do
+    local g = UnitGUID(prefix .. i)
+    if str(g) and g == guid then return prefix .. i, guid end
+  end
+  return nil
+end
+As.GroupUnit = groupUnit
+
+-- Battlegrounds and arenas: whispers there come from strangers.
+local function inPvP()
+  local _, kind = GetInstanceInfo()
+  return kind == "pvp" or kind == "arena"
 end
 
 function As:CanGive(kind)
@@ -101,6 +126,7 @@ function As:Set(kind, target)
   if target and (#target > MAX_NAME or target:find("[|,:]")) then return false end
   RL.charDB.assign[kind] = target
   self:UpdateButtons()
+  if k.tell then self:RefreshMacro(kind, "give") end -- its whisper names the player
   self:Share("GUILD")
   RL:Fire("RL_ASSIGN_UPDATED")
   if target then
@@ -313,10 +339,7 @@ function As:Tick()
     frame.count:SetText(T.Color("NOW", "ok"))
     frame.sub:SetText(T.Color("Cast it: your " .. k.macro .. " macro  ·  right-click to close", "muted"))
     if SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING) end
-    if RaidNotice_AddMessage and RaidWarningFrame then
-      pcall(RaidNotice_AddMessage, RaidWarningFrame, k.name .. (a.who and (" > " .. RL.Guild.Short(a.who)) or "") .. "  NOW",
-        ChatTypeInfo and ChatTypeInfo.RAID_WARNING or { r = 1, g = 0.3, b = 0.1 })
-    end
+    RL.Notify.Shout(k.name .. (a.who and (" > " .. RL.Guild.Short(a.who)) or "") .. "  NOW", "bad")
   end
   if left < -AFTER_NOW then self:Dismiss() end
 end
@@ -324,6 +347,23 @@ end
 function As:Dismiss()
   As.alert = nil
   if frame then frame:Hide() end
+end
+
+-- ---------------------------------------------------------------------------
+-- The toast (the player who got a buff): "Innervate from Name", a few seconds.
+-- ---------------------------------------------------------------------------
+-- who: a roster name, or nil when the whisper is hidden (in combat); then
+-- hidden is its text as the game gives it, shown untouched.
+function As:Toast(kind, who, hidden)
+  local T = RL.Theme
+  local k = As.KINDS[kind]
+  local title
+  if who then
+    local row = RL.Guild.byName[who]
+    title = k.name .. T.Color(" from ", "muted") .. T.ClassColored(RL.Guild.Short(who), row and row.classFile)
+  end
+  return RL.Notify.Toast({ key = "assign", icon = Compat.SpellIcon(k.spell), title = title or (not hidden and k.name) or nil,
+    hidden = hidden, text = who and "Your buff is up." or nil, color = "ok", secs = 4, sound = true })
 end
 
 -- A request reached me (addon message or whisper). Only from the player I give it to.
@@ -406,15 +446,40 @@ local function waitFor(kind)
   return tr and tr.secs or 0
 end
 
-function As:OnWhisper(text, sender)
+-- In combat the game hides who whispered and what. Whose whisper could it be?
+-- true = surely them, false = surely not, nil = can't tell (counted as theirs).
+-- The GUID (the event's 12th value) may still be readable when the name is not.
+local function maybeFrom(name, sender, guid)
+  if str(sender) then return same(RL.Guild.FullName(sender) or sender, name) end
+  local row = RL.Guild.byName[name]
+  if str(guid) and row and str(row.guid) then return guid == row.guid end
+  return nil
+end
+
+function As:OnWhisper(text, sender, guid)
   if not (str(text) and str(sender)) then
-    -- In combat the game hides who whispered and what. The asker's macro
-    -- whispers me, so in a group with a buff to give, any whisper is a request.
-    -- The alert shows the sender so I can tell.
+    -- The asker's macro whispers me, so a hidden whisper counts as a request,
+    -- but only when the player I give it to is in my group, not on a
+    -- battleground, and not from someone the game lets me tell apart.
     local kind = myKind()
-    RL:Debug("PI whisper: hidden by the game (text secret %s, sender secret %s), giving %s, in group %s",
-      tostring(Compat.IsSecret(text)), tostring(Compat.IsSecret(sender)), tostring(kind), tostring(IsInGroup()))
-    if not (kind and IsInGroup()) then return end
+    RL:Debug("PI whisper: hidden by the game (text secret %s, sender secret %s, guid secret %s), giving %s, in group %s",
+      tostring(Compat.IsSecret(text)), tostring(Compat.IsSecret(sender)), tostring(Compat.IsSecret(guid)),
+      tostring(kind), tostring(IsInGroup()))
+    if not IsInGroup() or inPvP() then return end
+    if not kind then
+      -- Someone gives me a buff that comes with a whisper (Innervate): show it.
+      for _, kk in ipairs(As.ORDER) do
+        if As.KINDS[kk].tell then
+          for _, g in ipairs(self:Givers(kk)) do
+            if groupUnit(g.who) and maybeFrom(g.who, sender, guid) ~= false then self:Toast(kk, nil, text); return end
+          end
+        end
+      end
+      return
+    end
+    local mine = RL.charDB.assign[kind]
+    if not groupUnit(mine) then RL:Debug("PI whisper: %s is not in my group, ignored", tostring(mine)); return end
+    if maybeFrom(mine, sender, guid) == false then RL:Debug("PI whisper: not from %s, ignored", tostring(mine)); return end
     local a = As.alert
     if a and a.kind == kind and not a.fired then return end -- one is already counting down
     self:Alert(kind, nil, waitFor(kind), sender)
@@ -426,9 +491,14 @@ function As:OnWhisper(text, sender)
     if text:sub(1, 8) == "[Nemux] " then RL:Debug("PI whisper: %s is not in my guild roster", tostring(who)) end
     return
   end
+  local plain = text:match("^%s*(.-)%s*$")
+  -- The giver's macro: "Innervate on you!"
+  for _, kk in ipairs(As.ORDER) do
+    local tell = As.KINDS[kk].tell
+    if tell and plain:lower() == tell:lower() then self:Toast(kk, who); return end
+  end
   -- The asker's macro: just the word ("PI"), whispered as they cast their trigger.
   local kind = myKind()
-  local plain = text:match("^%s*(.-)%s*$")
   if kind and plain:lower() == As.KINDS[kind].word:lower() then
     self:OnRequest(who, kind, waitFor(kind), "macro whisper")
     return
@@ -486,39 +556,27 @@ function As:UpdateButtons()
       b.unit = unitFor(RL.charDB.assign[kind])
     end
   end
-  self:Watch()
-end
-
--- Debug only (/rq debug): can I see my Power Infusion player's casts in combat?
--- If yes, the alert could start from their Arcane Power with no message at all.
-local watcher
-function As:Watch()
-  local unit = buttons.pi and buttons.pi.unit
-  local on = RL.charDB.debug and type(unit) == "string" and (unit:find("^raid%d") or unit:find("^party%d"))
-  if not watcher then
-    if not on then return end
-    watcher = CreateFrame("Frame")
-    watcher:SetScript("OnEvent", function(_, _, u, _, spellID)
-      RL:Debug("PI watch: %s cast spell %s (secret %s, combat %s)", tostring(u),
-        num(spellID) and tostring(spellID) or "?", tostring(Compat.IsSecret(spellID)), tostring(InCombatLockdown()))
-    end)
-  end
-  watcher:UnregisterAllEvents()
-  if on then
-    pcall(watcher.RegisterUnitEvent, watcher, "UNIT_SPELLCAST_SUCCEEDED", unit)
-    RL:Debug("PI watch: watching %s", unit)
-  end
 end
 
 -- A macro on the cursor, ready to drop on an action bar. role "give" casts the
--- buff on my player; role "get" asks for it.
+-- buff on my player; "any" casts it on my target (or me) and says so in group
+-- chat; "get" asks for it.
 function As:MacroBody(kind, role)
   local k = As.KINDS[kind]
+  local sn = self:SpellName(kind)
   if role == "give" then
     -- The secure button acts only on the press that matches "cast on key down"
     -- (ActionButtonUseKeyDown); a bare /click is a key-up and is ignored when
     -- that setting is on. One line for each: only the matching one casts.
-    return "#showtooltip " .. self:SpellName(kind) .. "\n/click " .. k.button .. " LeftButton 1\n/click " .. k.button
+    local body = "#showtooltip " .. sn .. "\n/click " .. k.button .. " LeftButton 1\n/click " .. k.button
+    local t = RL.charDB.assign[kind]
+    if k.tell and t then body = body .. "\n/w " .. RL.Guild.Short(t) .. " " .. k.tell end
+    return body
+  end
+  if role == "any" then
+    -- %t is my target's first name, enough to read in chat; a whisper would need the surname.
+    return "#showtooltip " .. sn .. "\n/cast [help,nodead][@player] " .. sn
+      .. "\n/" .. (IsInRaid() and "raid" or "p") .. " " .. k.name .. " on %t"
   end
   -- The /w line runs from the player's own key press, so the game lets it out
   -- in combat (an addon's whisper is blocked there). Full name: Forever names
@@ -534,11 +592,25 @@ function As:MacroBody(kind, role)
   return "#showtooltip" .. w .. "\n/rq " .. kind
 end
 
+local function macroName(kind, role)
+  local k = As.KINDS[kind]
+  if role == "give" then return k.macro end
+  if role == "any" then return k.any end
+  return "NL Ask " .. (kind == "pi" and "PI" or k.name)
+end
+
+-- Rewrite a macro I already have (its whisper names the assigned player).
+function As:RefreshMacro(kind, role)
+  if InCombatLockdown() or not (GetMacroIndexByName and EditMacro) then return end
+  local name = macroName(kind, role)
+  local ok, idx = pcall(GetMacroIndexByName, name)
+  if ok and type(idx) == "number" and idx > 0 then pcall(EditMacro, idx, name, nil, self:MacroBody(kind, role)) end
+end
+
 function As:MakeMacro(kind, role)
   if InCombatLockdown() then RL:Print("Macros can't be made in combat."); return false end
   if not (CreateMacro and GetMacroIndexByName) then return false end
-  local k = As.KINDS[kind]
-  local name = role == "give" and k.macro or ("NL Ask " .. (kind == "pi" and "PI" or k.name))
+  local name = macroName(kind, role)
   local body = self:MacroBody(kind, role)
   local ok, idx = pcall(GetMacroIndexByName, name)
   if ok and type(idx) == "number" and idx > 0 then
@@ -564,7 +636,10 @@ function As:Rows()
   local out, get, guild = {}, {}, {}
   local give = {}
   for _, kind in ipairs(As.ORDER) do
-    if self:CanGive(kind) then give[#give + 1] = { role = "give", kind = kind, target = RL.charDB.assign[kind] } end
+    if self:CanGive(kind) then
+      give[#give + 1] = { role = "give", kind = kind, target = RL.charDB.assign[kind] }
+      if As.KINDS[kind].any then give[#give + 1] = { role = "any", kind = kind } end
+    end
   end
   for who, rec in pairs(RL.db.assign) do
     if type(rec) == "table" and type(rec.list) == "table" and not G:IsMe(who) then
@@ -618,7 +693,7 @@ RL:On("RL_HELLO_SENT", function() C_Timer.After(12, function() As:Share("GUILD")
 RL:On("RL_PEER_HELLO", function(sender) As:Share("WHISPER", sender) end)
 RL:On("GROUP_ROSTER_UPDATE", function() As:UpdateButtons() end)
 RL:On("PLAYER_REGEN_ENABLED", function() if pending then As:UpdateButtons() end end)
-RL:On("CHAT_MSG_WHISPER", function(text, sender) As:OnWhisper(text, sender) end)
+RL:On("CHAT_MSG_WHISPER", function(text, sender, ...) As:OnWhisper(text, sender, (select(10, ...))) end)
 RL:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
   local a = As.alert
   if unit == "player" and a and num(spellID) and spellID == As.KINDS[a.kind].spell then As:Dismiss() end

@@ -174,6 +174,7 @@ end
 -- Handlers for message kinds owned by other modules: [letter] = fn(who, sender, channel, msg)
 G.handlers = {}
 G.groupKinds = {} -- [letter] = true: may also come on RAID / PARTY / INSTANCE_CHAT
+G.quietKinds = { M = true } -- [letter] = true: frequent, no guild window refresh (map positions)
 
 local function build(kind, extra)
   local parts = { kind, PROTO, RL.version, tostring(myDeaths()) }
@@ -275,7 +276,7 @@ function G:OnMessage(prefix, msg, channel, sender)
       local peer = self.peers[who] or {}
       peer.version, peer.seen = version, GetServerTime()
       self.peers[who] = peer
-      RL:Fire("RL_GUILD_UPDATED")
+      if not G.quietKinds[msg:sub(1, 1)] then RL:Fire("RL_GUILD_UPDATED") end
     end
     return
   end

@@ -89,7 +89,11 @@ __P = {
   secret = false, buffs = {}, items = {}, itemSpell = {}, cooldowns = {}, weapon = nil,
   bag = {}, itemClass = {}, -- bag = { {itemID, count}, ... } in bag 0; itemClass[id] = { classID, subClassID }
 }
-function UnitGUID() return "Player-1-00000001" end
+-- __P.units = { party1 = guid, ... } puts guild mates in my group.
+function UnitGUID(unit)
+  if __P.units and unit ~= "player" then return __P.units[unit] end
+  return "Player-1-00000001"
+end
 function UnitName() return "Tester" end
 UnitNameUnmodified = UnitName
 function UnitClass() return "Warrior", "WARRIOR" end
@@ -189,7 +193,7 @@ __G = {
   roster = {
     -- Forever names have a surname; the realm is a mega-realm id. My row has my GUID.
     { "Tester Ironside-CAMWOWEU4Realm8PvP", "Officer", 1, 47, "Warrior", "Westfall", "", "", true, 0, "WARRIOR", 0, 0, false, false, 0, "Player-1-00000001" },
-    { "Friend-Forever", "Member", 3, 40, "Mage", "Duskwood", "", "", true, 0, "MAGE" },
+    { "Friend-Forever", "Member", 3, 40, "Mage", "Duskwood", "", "", true, 0, "MAGE", 0, 0, false, false, 0, "Player-1-0000000F" },
     { "Sleepy-Forever", "Member", 3, 20, "Rogue", "Elwynn", "", "", false, 0, "ROGUE" },
   },
 }

@@ -1,3 +1,31 @@
+# Nemux Ledger 0.9.0
+
+**Guild mates on the world map**
+- Guild mates with Nemux Ledger show on your world map as dots in their class colour. Hover a dot for their name, level and zone.
+- It is on by default. Untick **On world map** in the Guild tab, or type `/rq map`. `/rq map share off` stops sending your own position.
+- Nothing is sent from dungeons, raids, battlegrounds or arenas.
+
+**Crafting requests you can't miss**
+- A new request for you shows a card on screen with a sound. Click it to open Orders. Accepted, done and declined requests show one too.
+- After login, a card says how many requests are waiting for you.
+- Orders is split into sections: for you to craft, your requests, open in the guild, finished. Rows have the item icon, a bag icon when the requester brings the reagents, and how long ago the request changed. Rows waiting for you are highlighted.
+- Requests made while you were on a battleground now reach you when you leave it.
+
+**Loot, grouped**
+- The Loot tab has three views. **Items** lists every award. **Players** shows who got how many, main spec and off spec; hover for their items, click to see only theirs. **Raids** groups awards by raid night, with the bosses.
+- `/rq loot players` and `/rq loot raids` open them directly.
+
+**Raid test**
+- `/rq demo raid` plays a raid night in about half a minute inside demo mode: a ready check, a wipe, two kills with a guild record, deaths, and loot from RCLootCouncil and Gargul. It goes through the same code as a real raid, and your real data is not touched.
+
+**Power Infusion and Innervate**
+- Druids: the Innervate macro now whispers the player "Innervate on you!", and their Nemux Ledger shows who gave it. A second macro, **(any)**, casts it on your target or yourself and says so in party or raid chat.
+- In combat the game hides who whispered. Before, any whisper started the alert. Now it starts only when your assigned player is in your group, never on a battleground, and not when the game shows the whisper is from someone else.
+
+**Fixes**
+- Loot tab: the game no longer freezes for a moment, again and again, when an item's data does not load. The addon asked for it on every redraw, and every answer from the game started another redraw.
+- Battlegrounds: the error in Blizzard_RaidWarning "tainted by RequiemLedger" is gone. Reminders, feats and the "NOW" alert now use the addon's own on-screen text instead of the game's raid warning frame.
+
 # Nemux Ledger 0.8.0
 
 **Buff assignments: Power Infusion and Innervate**

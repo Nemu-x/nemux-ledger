@@ -15,6 +15,8 @@ local HELP = {
   "/rq diag — short technical info in chat",
   "/rq guild — the Guild tab",
   "/rq demo — a made-up guild for screenshots (nothing is saved or sent); again to go back",
+  "/rq demo raid — a raid night in a minute (pulls, deaths, loot) to see the Raids and Loot tabs",
+  "/rq map — guild mates on the world map on/off · /rq map share off — stop sending your position",
   "/rq profile <name> — a guild member's profile (yours without a name)",
   "/rq profs — your professions (click one to open it) and guild crafters",
   "/rq recipes [name] — search guild recipes",
@@ -27,7 +29,7 @@ local HELP = {
   "/rq pi [ap|seconds] — ask your priest for Power Infusion (ap: right after Arcane Power); /rq inn — Innervate",
   "/rq price auto|auctionator|tsm — where recipe prices come from",
   "/rq week — weekly guild report to copy into Discord",
-  "/rq loot [player or item] — the loot log (from Gargul / RCLootCouncil)",
+  "/rq loot [player or item] — the loot log (from Gargul / RCLootCouncil); /rq loot players or raids to group it",
   "/rq ignore <shift-click item> — never count it as an elixir/flask; /rq ignore lists; /rq unignore <item>",
   "/rq track — show the recipe tracker; /rq track clear — stop tracking",
 }
@@ -80,8 +82,16 @@ SlashCmdList.REQUIEMLEDGER = function(msg)
     RL.Deaths:Preview()
   elseif cmd == "report" or cmd == "export" then
     RL.Export:Show()
+  elseif cmd == "map" then
+    local M = RL.Map
+    if rest == "share off" then M:SetShare(false); RL:Print("Your position is no longer sent to the guild.")
+    elseif rest == "share on" or rest == "share" then M:SetShare(true); RL:Print("Your position goes to the guild (not from instances).")
+    else
+      M:SetShow(not RL.charDB.map.show)
+      RL:Print("Guild mates on the world map: %s (%d known now).", RL.charDB.map.show and "on" or "off", M:Count())
+    end
   elseif cmd == "demo" then
-    RL.Demo:Toggle()
+    if rest == "raid" then RL.Demo:SimRaid() else RL.Demo:Toggle() end
   elseif cmd == "profile" or cmd == "who" then
     local name = rest ~= "" and rest or nil
     if not name then
@@ -146,7 +156,6 @@ SlashCmdList.REQUIEMLEDGER = function(msg)
   elseif cmd == "debug" then
     RL.charDB.debug = not RL.charDB.debug
     RL:Print("Debug messages %s.", RL.charDB.debug and "on" or "off")
-    if RL.Assign then RL.Assign:UpdateButtons() end
   else
     RL:Print("Unknown command. Type /rq help.")
   end
