@@ -232,6 +232,37 @@ function Compat.ItemSpell(itemID)
   return nil, nil
 end
 
+-- itemLevel, required level of an item (nil, nil while its data loads).
+function Compat.ItemLevels(itemID)
+  local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  if not fn then return nil, nil end
+  local ok, name, _, _, ilvl, minLevel = pcall(fn, itemID)
+  if ok and name and not Compat.IsSecret(name) then return tonumber(ilvl), tonumber(minLevel) end
+  return nil, nil
+end
+
+-- Can the player use this item right now (level, class)? Unknown counts as yes.
+function Compat.IsUsableItem(itemID)
+  local fn = (C_Item and C_Item.IsUsableItem) or IsUsableItem
+  if not fn then return true end
+  local ok, usable = pcall(fn, itemID)
+  if not ok or Compat.IsSecret(usable) then return true end
+  return usable and true or false
+end
+
+-- An item's tooltip text in lower case, or nil while its data loads.
+function Compat.ItemTooltipText(itemID)
+  if not (C_TooltipInfo and C_TooltipInfo.GetItemByID) then return nil end
+  local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+  if not ok or type(data) ~= "table" or type(data.lines) ~= "table" or #data.lines == 0 then return nil end
+  local parts = {}
+  for _, line in ipairs(data.lines) do
+    local t = line.leftText
+    if not Compat.IsSecret(t) and type(t) == "string" then parts[#parts + 1] = t end
+  end
+  return table.concat(parts, "\n"):lower()
+end
+
 function Compat.ItemIcon(itemID)
   if C_Item and C_Item.GetItemIconByID then
     local ok, icon = pcall(C_Item.GetItemIconByID, itemID)

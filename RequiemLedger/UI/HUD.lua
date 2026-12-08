@@ -1,5 +1,6 @@
 -- HUD: a small panel that only lists what needs your attention.
 --   Left-click: open the window. Right-click: snooze for 15 minutes.
+--   Left-click an icon (or row) that has an item: eat / use it.
 --   Drag: move (unless locked). Hover: full status in a tooltip.
 -- Hidden while dead, in combat (default) and when nothing is missing.
 
@@ -9,11 +10,12 @@ RL.HUD = HUD
 local T = RL.Theme
 
 local ROW_H, ICON = 30, 26
-local frame, header, countText, okText, headerTitle
+local frame, header, countText, okText, headerTitle, topBar, paintPanel
 local rows, icons = {}, {}
 local snoozeUntil = 0
 local allSetUntil = 0
 local lastCount = 0
+local hideUseButtons
 
 local function savePosition()
   local point, _, relPoint, x, y = frame:GetPoint(1)
@@ -43,8 +45,13 @@ local function makeRow(i)
   return row
 end
 
+-- Icons style: the bare item icon, no frame around it.
 local function makeIcon(i)
-  local ic = T.Icon(frame, ICON + 4)
+  local ic = CreateFrame("Frame", nil, frame)
+  ic:SetSize(ICON + 4, ICON + 4)
+  ic.tex = ic:CreateTexture(nil, "ARTWORK")
+  ic.tex:SetAllPoints()
+  ic.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   ic.timer = T.Text(ic, 10, "warn")
   ic.timer:SetPoint("TOP", ic, "BOTTOM", 0, -1)
   icons[i] = ic
@@ -92,16 +99,94 @@ local function showTooltip(self)
   GameTooltip:AddLine("Nemux Ledger", T.c.silver[1], T.c.silver[2], T.c.silver[3])
   HUD:AddStatusLines(GameTooltip)
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine("Click: open window · Right-click: snooze 15 min", T.c.muted[1], T.c.muted[2], T.c.muted[3])
+  local res = self.res
+  if res and res.useItem then
+    local name = RL.Compat.ItemName(res.useItem) or "it"
+    local verb = res.check.kind == "food" and "eat " or "use "
+    GameTooltip:AddLine("Click: " .. verb .. name .. " · Right-click: snooze 15 min", T.c.ok[1], T.c.ok[2], T.c.ok[3])
+  else
+    GameTooltip:AddLine("Click: open window · Right-click: snooze 15 min", T.c.muted[1], T.c.muted[2], T.c.muted[3])
+  end
   if not RL.charDB.hud.locked then
     GameTooltip:AddLine("Drag to move", T.c.muted[1], T.c.muted[2], T.c.muted[3])
   end
   GameTooltip:Show()
 end
 
+function HUD:Snooze()
+  snoozeUntil = GetTime() + 15 * 60
+  RL:Print("HUD snoozed for 15 minutes. /rq hud brings it back.")
+  self:Update()
+  C_Timer.After(15 * 60 + 1, function() HUD:Update() end)
+end
+
+-- ---------------------------------------------------------------------------
+-- Click to eat / use. A secure button is laid over each icon or row whose
+-- check has an item to use (Readiness picks it, see pickItem). The buttons sit
+-- on UIParent at absolute positions and are never anchored to the HUD, so the
+-- HUD itself stays an ordinary frame that may move and hide in combat. They
+-- are only placed out of combat; combat removes them.
+-- ---------------------------------------------------------------------------
+local useButtons = {}
+
+local function makeUseButton(i)
+  local b = CreateFrame("Button", "RequiemLedgerHUDUse" .. i, UIParent, "SecureActionButtonTemplate")
+  -- Both: the click acts on the press or the release, as ActionButtonUseKeyDown says.
+  b:RegisterForClicks("AnyUp", "AnyDown")
+  b:SetFrameStrata("MEDIUM")
+  local hl = b:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetAllPoints()
+  hl:SetColorTexture(1, 1, 1, 0.12)
+  b:SetScript("PostClick", function(_, button, down)
+    if button == "RightButton" and not down then HUD:Snooze() end
+  end)
+  b:SetScript("OnEnter", showTooltip)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  useButtons[i] = b
+  return b
+end
+
+hideUseButtons = function()
+  if InCombatLockdown() then return end
+  for _, b in ipairs(useButtons) do b:Hide() end
+end
+
+-- targets: { { widget, res }, ... } for the icons/rows on screen right now.
+local function placeUseButtons(targets)
+  if InCombatLockdown() then return end
+  local n = 0
+  local uiScale = UIParent:GetEffectiveScale()
+  for _, t in ipairs(targets) do
+    local w, res = t[1], t[2]
+    local left, top = w:GetLeft(), w:GetTop()
+    if res.useItem and left and top then
+      n = n + 1
+      local b = useButtons[n] or makeUseButton(n)
+      local k = w:GetEffectiveScale() / uiScale
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left * k, top * k)
+      b:SetSize(w:GetWidth() * k, w:GetHeight() * k)
+      b:SetFrameLevel(frame:GetFrameLevel() + 10)
+      if res.check.kind == "weapon" then
+        -- A weapon oil or stone needs a target: the main hand (slot 16).
+        b:SetAttribute("type1", "macro")
+        b:SetAttribute("item", nil)
+        b:SetAttribute("macrotext", "/use item:" .. res.useItem .. "\n/use 16")
+      else
+        b:SetAttribute("type1", "item")
+        b:SetAttribute("macrotext", nil)
+        b:SetAttribute("item", "item:" .. res.useItem)
+      end
+      b.res = res
+      b:Show()
+    end
+  end
+  for i = n + 1, #useButtons do useButtons[i]:Hide() end
+end
+
 function HUD:Build()
   frame = CreateFrame("Frame", "RequiemLedgerHUD", UIParent, "BackdropTemplate")
-  T.Panel(frame, { 0.047, 0.067, 0.125, 0.92 })
+  paintPanel = T.Panel(frame, { 0.047, 0.067, 0.125, 0.92 })
   frame:SetFrameStrata("MEDIUM")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
@@ -109,12 +194,15 @@ function HUD:Build()
   frame:RegisterForDrag("LeftButton")
   frame:SetScale(RL.charDB.hud.scale or 1)
 
-  local top = frame:CreateTexture(nil, "ARTWORK")
-  top:SetTexture(T.WHITE)
-  T.Tint(top, "crimson")
-  top:SetPoint("TOPLEFT", 1, -1)
-  top:SetPoint("TOPRIGHT", -1, -1)
-  top:SetHeight(2)
+  -- Icons style shows no panel: just the icons. Runs after the theme repaint.
+  T.OnTheme(function() if frame.bare then frame:SetBackdropColor(0, 0, 0, 0); frame:SetBackdropBorderColor(0, 0, 0, 0) end end)
+
+  topBar = frame:CreateTexture(nil, "ARTWORK")
+  topBar:SetTexture(T.WHITE)
+  T.Tint(topBar, "crimson")
+  topBar:SetPoint("TOPLEFT", 1, -1)
+  topBar:SetPoint("TOPRIGHT", -1, -1)
+  topBar:SetHeight(2)
 
   header = CreateFrame("Frame", nil, frame)
   header:SetPoint("TOPLEFT", 8, -6)
@@ -140,20 +228,19 @@ function HUD:Build()
   frame:SetScript("OnDragStart", function(self)
     if not RL.charDB.hud.locked then
       dragging = true
+      hideUseButtons()
       self:StartMoving()
     end
   end)
   frame:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     savePosition()
+    HUD:Update() -- puts the click buttons back over the moved icons
     C_Timer.After(0.1, function() dragging = false end)
   end)
   frame:SetScript("OnMouseUp", function(_, button)
     if button == "RightButton" then
-      snoozeUntil = GetTime() + 15 * 60
-      RL:Print("HUD snoozed for 15 minutes. /rq hud brings it back.")
-      HUD:Update()
-      C_Timer.After(15 * 60 + 1, function() HUD:Update() end)
+      HUD:Snooze()
     elseif button == "LeftButton" and not dragging then
       RL.UI:Toggle()
     end
@@ -181,7 +268,21 @@ function HUD:Update()
   if hud.style == "off" or GetTime() < snoozeUntil or UnitIsDeadOrGhost("player")
     or (ctx.inCombat and hud.hideInCombat) then
     frame:Hide()
+    hideUseButtons()
     return
+  end
+
+  -- Icons style: no panel, no title bar, only the icons.
+  local bare = hud.style == "icons"
+  if frame.bare ~= bare then
+    frame.bare = bare
+    if bare then
+      frame:SetBackdropColor(0, 0, 0, 0)
+      frame:SetBackdropBorderColor(0, 0, 0, 0)
+    else
+      paintPanel()
+    end
+    topBar:SetShown(not bare)
   end
 
   local list = RL.Readiness:Attention()
@@ -204,8 +305,10 @@ function HUD:Update()
     else
       frame:Hide()
     end
+    hideUseButtons()
     return
   end
+  local targets = {}
 
   if hud.style == "icons" then
     header:Hide()
@@ -215,9 +318,9 @@ function HUD:Update()
       ic:ClearAllPoints()
       ic:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -7)
       ic.tex:SetTexture(res.icon)
-      ic:SetStatus(T.ATTENTION_COLOR[RL.Readiness:AttentionKind(res)])
       ic.timer:SetText(res.status == "expiring" and RL.Readiness.FormatTime(res.left):gsub(" min", "m") or "")
       ic:Show()
+      targets[#targets + 1] = { ic, res }
       x = x + ICON + 4 + 6
     end
     frame:SetSize(x + 2, ICON + 4 + 26)
@@ -239,12 +342,15 @@ function HUD:Update()
       T.SetColor(row.title, kind == "miss" and "bad" or kind == "soon" and "warn" or "info")
       row.hint:SetText(hint or "")
       row:Show()
+      targets[#targets + 1] = { row, res }
       width = math.max(width, 8 + ICON + 7 + math.max(row.title:GetStringWidth(), row.hint:GetStringWidth()) + 14)
       y = y - (ROW_H + 4)
     end
     frame:SetSize(math.min(width, 300), -y + 4)
   end
   frame:Show()
+  -- Out of combat only: in combat the buttons are gone (food can't be eaten then anyway).
+  if ctx.inCombat then hideUseButtons() else placeUseButtons(targets) end
 end
 
 function HUD:ResetPosition()
@@ -258,7 +364,10 @@ function HUD:Unsnooze()
 end
 
 function HUD:ApplyScale()
-  if frame then frame:SetScale(RL.charDB.hud.scale or 1) end
+  if frame then
+    frame:SetScale(RL.charDB.hud.scale or 1)
+    self:Update()
+  end
 end
 
 function HUD:OnLogin()

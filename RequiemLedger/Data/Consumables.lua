@@ -33,6 +33,10 @@ RL.Data.FOOD_BUFF_NAMES = { ["Well Fed"] = true }
 -- Flask = 3 in the Retail enum (warcraft.wiki.gg), not verified in Forever yet.
 RL.Data.CONSUMABLE_CLASS = 0
 RL.Data.SUBCLASS_TO_CHECK = { [2] = "elixir", [3] = "flask" }
+-- Food & Drink = subclass 5. Such an item counts as buff food when its tooltip
+-- says "well fed" (English client), so food not listed below is found too.
+RL.Data.FOOD_SUBCLASS = 5
+RL.Data.BUFF_FOOD_TEXT = { "well fed", "well%-fed" }
 
 -- Utility / novelty "elixirs" that are not raid or leveling buffs. Never counted.
 -- IDs confirmed on wowhead.com/classic. Players can add more with /rq ignore.

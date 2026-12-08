@@ -59,6 +59,7 @@ function T.Panel(frame, bg, border)
   end
   paint()
   T.OnTheme(paint) -- colour tables are shared: a repaint picks up the new values
+  return paint
 end
 
 function T.Text(parent, size, colorKey, font, layer)

@@ -79,6 +79,22 @@ local function ignoredSpells()
   return ids, names
 end
 
+-- Food whose tooltip promises "Well Fed". Only answers are cached; an item
+-- whose data is still loading is asked again next time.
+local buffFood = {}
+local function isBuffFood(itemID)
+  local known = buffFood[itemID]
+  if known ~= nil then return known end
+  local text = Compat.ItemTooltipText(itemID)
+  if not text then Compat.RequestItem(itemID); return false end
+  known = false
+  for _, pattern in ipairs(RL.Data.BUFF_FOOD_TEXT) do
+    if text:find(pattern) then known = true; break end
+  end
+  buffFood[itemID] = known
+  return known
+end
+
 local function scanBags()
   bagExtra = {}
   local listed = R.listedItems
@@ -93,21 +109,55 @@ local function scanBags()
   RL.db.learn.seen = seen
   Compat.EachBagItem(function(itemID, count)
     local classID, sub = Compat.ItemClass(itemID)
-    local checkId = classID == RL.Data.CONSUMABLE_CLASS and RL.Data.SUBCLASS_TO_CHECK[sub]
-    if not checkId or R:IsIgnored(itemID) then return end
+    if classID ~= RL.Data.CONSUMABLE_CLASS or R:IsIgnored(itemID) then return end
+    local checkId = RL.Data.SUBCLASS_TO_CHECK[sub]
+    if not checkId and sub == RL.Data.FOOD_SUBCLASS and not listed[itemID] and isBuffFood(itemID) then
+      checkId = "food"
+    end
+    if not checkId then return end
     if not listed[itemID] then
-      local e = bagExtra[checkId] or { total = 0 }
+      local e = bagExtra[checkId] or { total = 0, items = {} }
       e.total = e.total + count
       e.first = e.first or itemID
+      e.items[itemID] = (e.items[itemID] or 0) + count
       bagExtra[checkId] = e
     end
-    local s = spellForItem(itemID)
+    -- Every food's item spell is the generic "Food": it says nothing about the buff.
+    local s = checkId ~= "food" and spellForItem(itemID)
     if s then
       seen[checkId] = seen[checkId] or {}
       seen[checkId][s.id] = s.name or true
     end
   end)
 end
+
+-- Which item a click on the HUD uses for a check. Like the food buttons of
+-- other addons: only items you can use (level, class), the highest required
+-- level first (the strongest one you can eat), then item level; on a tie the
+-- smaller stack goes first so the bags empty out. /rq ignore keeps an item out.
+local function pickItem(check)
+  local myLevel = UnitLevel and UnitLevel("player") or 0
+  local best, bestMin, bestIlvl, bestCount
+  local function consider(itemID, count)
+    if count <= 0 or R:IsIgnored(itemID) or not Compat.IsUsableItem(itemID) then return end
+    local ilvl, minLevel = Compat.ItemLevels(itemID)
+    minLevel, ilvl = minLevel or 0, ilvl or 0
+    if type(myLevel) == "number" and minLevel > myLevel then return end
+    local better = not best
+      or minLevel > bestMin
+      or (minLevel == bestMin and ilvl > bestIlvl)
+      or (minLevel == bestMin and ilvl == bestIlvl and count < bestCount)
+      or (minLevel == bestMin and ilvl == bestIlvl and count == bestCount and itemID < best)
+    if better then best, bestMin, bestIlvl, bestCount = itemID, minLevel, ilvl, count end
+  end
+  for _, itemID in ipairs(check.items or {}) do consider(itemID, Compat.ItemCount(itemID)) end
+  local extra = bagExtra[check.id]
+  if extra then
+    for itemID, count in pairs(extra.items) do consider(itemID, count) end
+  end
+  return best
+end
+R.PickItem = pickItem
 
 local function matchKnown(known, bySpell, byName)
   if not known then return nil end
@@ -227,7 +277,8 @@ function R:Evaluate()
         res.inBags = res.inBags + extra.total
         res.firstItem = res.firstItem or extra.first
       end
-      res.icon = checkIcon(check, res.firstItem)
+      res.useItem = pickItem(check)
+      res.icon = checkIcon(check, res.useItem or res.firstItem)
       if not buffs then
         res.status = "unknown"
       else
@@ -247,7 +298,8 @@ function R:Evaluate()
 
     elseif kind == "weapon" then
       res.inBags, res.firstItem = countItems(check.items)
-      res.icon = checkIcon(check, res.firstItem)
+      res.useItem = pickItem(check)
+      res.icon = checkIcon(check, res.useItem or res.firstItem)
       local w = Compat.WeaponEnchants()
       if not w then
         res.status = "unknown"
@@ -294,6 +346,7 @@ function R:Evaluate()
           res.status = "resting"
         else
           res.status = "ready"
+          res.useItem = item
         end
       end
     end

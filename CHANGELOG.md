@@ -1,3 +1,13 @@
+# Nemux Ledger 0.9.2
+
+**Click to eat**
+- Click a food, flask, elixir, weapon oil or Sleeping Bag icon in the HUD to use it. Food is picked like other food addons do: the strongest food you are high enough level to eat, the smaller stack first on a tie. Hover the icon to see which one. `/rq ignore` keeps an item from being picked.
+- Food that is not on the addon's list is found too, when its tooltip says it makes you Well Fed.
+- Clicking works out of combat only.
+
+**Icons style without a frame**
+- The HUD's icons style no longer draws a panel or a coloured border: only the icons, with the time left under a buff that runs out.
+
 # Nemux Ledger 0.9.1
 
 **Guild map fixes**

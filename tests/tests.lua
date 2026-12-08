@@ -61,6 +61,54 @@ test("food: missing with food in bags says how many", function()
   eq(hint, "You have 6 in your bags")
 end)
 
+test("food click: picks the strongest food you can eat, smaller stack on a tie", function()
+  reset(); __P.items[13931] = 4; __P.items[250068] = 6; __P.items[250071] = 2; __P.items[13934] = 9
+  local info, usable = C_Item.GetItemInfo, C_Item.IsUsableItem
+  local req = { [13931] = 35, [250068] = 45, [250071] = 45, [13934] = 50 }
+  C_Item.GetItemInfo = function(id) return "Item " .. id, nil, 1, 1, req[id] end
+  C_Item.IsUsableItem = function() return true end
+  local ok, err = pcall(function()
+    -- level 47: 13934 needs 50; 250068 and 250071 tie at 45, the 2-stack goes first
+    eq(eval().food.useItem, 250071)
+    eq(RL.Readiness.results.food.icon, 100000 + 250071)
+    RL.Readiness:Ignore(250071, true)
+    eq(eval().food.useItem, 250068)
+    RL.Readiness:Ignore(250071, false)
+    C_Item.IsUsableItem = function(id) return id ~= 250071 and id ~= 250068 end
+    eq(eval().food.useItem, 13931)
+  end)
+  C_Item.GetItemInfo, C_Item.IsUsableItem = info, usable
+  assert(ok, err)
+end)
+
+test("food click: unlisted food that gives Well Fed is found by its tooltip", function()
+  reset()
+  __P.bag[1] = { 777001, 3 }; __P.itemClass[777001] = { 0, 5 }
+  __P.bag[2] = { 777002, 5 }; __P.itemClass[777002] = { 0, 5 }
+  local tip = C_TooltipInfo
+  C_TooltipInfo = { GetItemByID = function(id)
+    local text = id == 777001 and "Use: Restores 874 health. If you eat for 10 sec you will become well fed."
+      or "Use: Restores 243 health over 21 sec."
+    return { lines = { { leftText = "Item" }, { leftText = text } } }
+  end }
+  local ok, err = pcall(function()
+    local r = eval().food
+    eq(r.inBags, 3); eq(r.useItem, 777001)
+  end)
+  C_TooltipInfo = tip
+  assert(ok, err)
+end)
+
+test("click to use: nothing to use with empty bags; sleeping bag only when ready", function()
+  reset()
+  eq(eval().food.useItem, nil)
+  __P.items[RL.Data.SLEEPING_BAG_ITEM] = 1
+  local r = eval().sleepingbag
+  eq(r.status, "ready"); eq(r.useItem, RL.Data.SLEEPING_BAG_ITEM)
+  __P.resting = true; RL.Context:Refresh()
+  eq(eval().sleepingbag.useItem, nil)
+end)
+
 test("food: missing with empty bags mentions the XP bonus below max level", function()
   reset()
   local _, hint = RL.Readiness:Describe(eval().food)
