@@ -13,6 +13,12 @@ It is useful on its own and gets better with every guild mate who installs it. E
 - You choose which checks run when solo, in a party and in a raid, and how many minutes before the end it reminds you.
 - Any elixir or flask in your bags is recognised. Utility elixirs such as Noggenfogger are ignored, and `/rq ignore` lets you ignore more.
 
+**Spell watch**
+- Icons for the spells you pick that glow when the spell is ready to cast. It works in combat, for any class and any spell.
+- Each class gets suggestions to tick, such as Prayer of Mending, Power Infusion, Innervate, Evocation or Shield Wall. Any other spell can be added by name or ID.
+- Choose the glow style, a ring on the spell's action-bar buttons, a sound and an on-screen "ready" text. Show the icons always, only in a group or only in combat.
+- Prayer of Mending: while your PoM is still bouncing, the icon is covered and shows who has it, so you know when to recast.
+
 **Professions and crafting**
 - **Guild crafters:** every profession in the guild with its members, offline ones included, with their real skill.
 - **Recipe books:** click a crafter to browse their recipes, laid out like the game's profession window, even while they are offline. Each recipe shows its reagents, what is in your bags and bank, and an approximate cost (with Auctionator or TradeSkillMaster).
@@ -69,6 +75,7 @@ It is useful on its own and gets better with every guild mate who installs it. E
 - `/rq loot <player>`: the loot log
 - `/rq week`: the weekly report
 - `/rq hud`: bring the HUD back
+- `/rq watch`: spell icons that glow when ready
 
 ## What the addon sends
 Nemux Ledger talks only to guild mates who run it. It uses hidden addon messages on the guild channel and in whispers. It sends:
@@ -89,6 +96,7 @@ It never sends chat text, gold, items or anything from other addons. The one exc
 - Built for **WoW: Forever** (Interface 16001).
 - The UI is in English.
 - Raid features read only what the game gives every addon on Forever: boss kills and wipes, the group roster, and what guild mates' addons report. There is no combat log for addons on Forever.
+- Spell watch's ready check and its Prayer of Mending cover follow PoM Ready by Emet (MIT).
 - Prices are approximate and come from your price addon. Without one, no prices are shown.
 
 ## License

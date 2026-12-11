@@ -185,12 +185,24 @@ function Demo:Start()
     for i, key in ipairs(keys) do if MEMBERS[i][4] >= 58 and (i + w) % 5 ~= 0 then roster[key] = true end end
     if me then roster[me.name] = true end
     local wipes = w == 6 and 3 or (w == 5 and 1 or 0)
+    local n = 0
+    for _ in pairs(roster) do n = n + 1 end
     table.insert(db.raids, {
       id = "DEMO-RAID-" .. w, instanceID = 249, name = "Onyxia's Lair", start = start, stop = start + 2400 + wipes * 600,
       bosses = { [ONY] = { name = "Onyxia", pulls = wipes + 1, kills = 1, deaths = 2 + wipes * 6, best = records[7 - w] } },
-      order = { ONY }, kills = 1, wipes = wipes, deaths = 2 + wipes * 6, roster = roster, size = 20,
+      order = { ONY }, kills = 1, wipes = wipes, deaths = 2 + wipes * 6, roster = roster, size = n + 3, maxPlayers = 20,
     })
   end
+  -- A PUG: five of us in a 40-man Onyxia. It shows in History, not in Attendance.
+  local pugRoster = {}
+  for i = 1, 5 do if keys[i] then pugRoster[keys[i]] = true end end
+  if me then pugRoster[me.name] = true end
+  local pugStart = now - 10 * 86400
+  table.insert(db.raids, {
+    id = "DEMO-RAID-PUG", instanceID = 249, name = "Onyxia's Lair", start = pugStart, stop = pugStart + 2100,
+    bosses = { [ONY] = { name = "Onyxia", pulls = 1, kills = 1, deaths = 4 } },
+    order = { ONY }, kills = 1, wipes = 0, deaths = 4, roster = pugRoster, size = 40, maxPlayers = 40,
+  })
   table.sort(db.raids, function(a, b) return a.start > b.start end)
   db.raidRecords[ONY] = { secs = 312, ts = db.raids[1].start, name = "Onyxia" }
   db.guildKills[ONY] = { ts = db.raids[#db.raids].start, name = "Onyxia", instance = "Onyxia's Lair" }
@@ -317,7 +329,7 @@ function Demo:SimRaid()
   local steps = {
     function()
       say("Entering Molten Core with 14 guild mates.")
-      Rd.sim = { name = "Molten Core", id = 409 }
+      Rd.sim = { name = "Molten Core", id = 409, max = 40 }
       Rd:Begin()
       local s = Rd.current
       if s then

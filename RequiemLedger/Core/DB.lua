@@ -41,6 +41,18 @@ local CHAR_DEFAULTS = {
   cooldowns = { notify = true }, -- "Mooncloth is ready again" in chat
   assign = {},               -- [kind] = "Target-Realm": the buffs I give (Modules/Assign.lua)
   assignAlert = { point = nil }, -- where the "Power Infusion -> X" alert sits
+  watch = {                  -- spell icons that glow when ready (Modules/Watch.lua)
+    spells = {},             -- [spellID] = { on, glow, bars, sound, text, cover }
+    custom = {},             -- spell IDs added by hand, in order
+    auraIDs = {},            -- [spellID] = { [buffID] = true }: buffs learned for "Out"
+    procs = {},              -- [proc key] = { on, bars }: proc icons the game draws (Watch Procs)
+    customProcs = {},        -- procs added by hand: { key, name, ids = { [buffID] = true } }
+    show = "always",         -- "always" | "group" | "combat"
+    size = 40,
+    locked = true,
+    onlyReady = false,
+    point = nil,
+  },
   shareHintTold = {},        -- [skillLine] = true: "open this profession once" was said (only ever once)
   tracker = { recipes = {}, hidden = false, point = nil },
   lootWeekOnly = false,      -- Loot tab filter -- [recipeID] = crafts wanted -- guild level-up lines in chat

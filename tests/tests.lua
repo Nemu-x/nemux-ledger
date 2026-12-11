@@ -2018,5 +2018,347 @@ test("a handler error is shown once, counted, and kept for /rq report", function
   wipe(RL.db.errors)
 end)
 
+
+-- Spell watch ----------------------------------------------------------------
+test("watch: ready rule, debounce and when to show", function()
+  local W = RL.Watch
+  C_Spell.GetSpellCooldown = __GetSpellCooldown
+  reset()
+  eq(W.IsReady({ isActive = false }, true), true, "off cooldown")
+  eq(W.IsReady({ isActive = true, isOnGCD = true }, true), true, "GCD only")
+  eq(W.IsReady({ isActive = true, isOnGCD = false }, true), false, "real cooldown")
+  eq(W.IsReady({ isActive = false }, false), false, "no mana")
+  eq(W.IsReady(nil, true), false, "unknown spell")
+  eq(W.IsReady(__SECRET, true), false, "hidden table")
+  eq(W.IsReady({ isActive = __SECRET }, true), false, "hidden field")
+  eq(W.IsReady({ isActive = false }, __SECRET), false, "hidden usable")
+  eq(W.IsReady({ startTime = 0, duration = 0 }, true), true, "old API, ready")
+  eq(W.IsReady({ startTime = GetTime() - 1, duration = 30 }, true), false, "old API, cooldown")
+  eq(W.ShowReady(false, 0.1, 0), false); eq(W.ShowReady(nil, 0.4, 0), true)
+  eq(W.ShowReady(true, 0, 0.5), true, "wand blip keeps it"); eq(W.ShowReady(true, 0, 2), false)
+  eq(W.Allowed("group", false, false), false); eq(W.Allowed("group", __SECRET, false), true)
+  eq(W.Allowed("combat", true, false), false); eq(W.Allowed("combat", false, true), true)
+  eq(W.Allowed("always", false, false), true)
+end)
+
+test("watch: class suggestions start off; a ticked spell glows once ready, alerts once", function()
+  local W = RL.Watch
+  W.class = "PRIEST"
+  __SPELLS[401859] = { known = true, cd = { isActive = true, isOnGCD = false }, usable = true }
+  W:Rebuild()
+  local entries = W:Entries()
+  eq(entries[1].key, 401859); eq(entries[1].known, true); eq(entries[1].s.cover, true)
+  eq(entries[2].known, false, "Power Infusion not learned in the mock")
+  for _, e in ipairs(entries) do eq(e.s.on, false, "preset " .. e.key) end
+  eq(#W.active, 0)
+  local s = entries[1].s
+  s.on, s.sound, s.text = true, true, true
+  W:Rebuild()
+  eq(#W.active, 1)
+  local alerts = #W.alerts
+  W:Tick(); __advance(0.5); W:Tick()
+  eq(W.states[401859].ready, false)
+  __SPELLS[401859].cd = { isActive = false, isOnGCD = false }
+  W:Tick(); eq(W.states[401859].ready, false, "waits 0.3 s")
+  __advance(0.4); W:Tick()
+  eq(W.states[401859].ready, true)
+  eq(#W.alerts, alerts + 1); eq(W.alerts[#W.alerts], "Spell 401859")
+  eq(RL.Notify.shouts[#RL.Notify.shouts], "Spell 401859 ready")
+  __SPELLS[401859].cd = { isActive = true, isOnGCD = false }
+  __advance(1); W:Tick(); eq(W.states[401859].ready, true, "a wand shot doesn't dim it")
+  __advance(1); W:Tick(); eq(W.states[401859].ready, false)
+  __SPELLS[401859].cd = __SECRET
+  __advance(2); W:Tick(); eq(W.states[401859].ready, false, "hidden in combat: not ready, no error")
+  eq(#W.alerts, alerts + 1, "alerted once")
+  -- Test on a spell that is ready already: it dims at once, then glows and alerts again.
+  __SPELLS[401859].cd = { isActive = false, isOnGCD = false }
+  __advance(1); W:Tick(); __advance(1); W:Tick()
+  eq(W.states[401859].ready, true)
+  alerts = #W.alerts
+  eq(W:Test(401859, 3), 1)
+  eq(W.states[401859].ready, false, "dims at once")
+  __advance(0.4); W:Tick()
+  eq(W.states[401859].ready, true); eq(#W.alerts, alerts + 1, "test alerts too")
+  eq(W:Test(999999), 0, "not on the bar")
+  __advance(6); W:Tick(); eq(W.testUntil, nil)
+end)
+
+test("watch: glow on the spell's action-bar button, matched by name", function()
+  local W = RL.Watch
+  ActionButton1 = __stub(); ActionButton1.action = 5
+  local had = GetActionInfo
+  GetActionInfo = function(slot) if slot == 5 then return "spell", 401859 end end
+  W:ScanBars()
+  local ring = W.rings[ActionButton1] and W.rings[ActionButton1][401859]
+  assert(ring and W.RingSpell(ring), "ring on the button")
+  eq(ring:IsShown(), true)
+  __P.combat = true; GetActionInfo = function() return "spell", 1 end
+  W:ScanBars(); eq(W.RingSpell(ring) ~= nil, true, "not rescanned in combat")
+  -- Bars only: no icon of its own, the button still glows
+  __P.combat = false
+  GetActionInfo = function(slot) if slot == 5 then return "spell", 401859 end end
+  local s = RL.charDB.watch.spells[401859]
+  s.icon = false; W:Rebuild()
+  eq(W.icons[401859]:IsShown(), false, "no icon")
+  eq(ring:IsShown(), true, "the button keeps its ring")
+  s.icon = true; W:Rebuild()
+  eq(W.icons[401859]:IsShown(), true)
+  GetActionInfo = function() return "spell", 1 end
+  W:ScanBars(); eq(W.RingSpell(ring), nil); eq(ring:IsShown(), false)
+  GetActionInfo, ActionButton1 = had, nil
+end)
+
+test("watch: add any spell by name, ID or link; remove it", function()
+  local W = RL.Watch
+  eq(W:Find("Spell 12345"), 12345); eq(W:Find(" 12345 "), 12345)
+  eq(W:Find("|cff71d5ff|Hspell:2061:0|h[Flash Heal]|h|r"), 2061)
+  eq(W:Find(""), nil); eq(W:Find("No Such Spell"), nil)
+  SlashCmdList.REQUIEMLEDGER("watch add Spell 2061")
+  local found
+  for _, e in ipairs(W:Entries()) do if e.key == 2061 then found = e end end
+  eq(found.custom, true); eq(found.s.on, true)
+  local onBar = false
+  for _, e in ipairs(W.active) do if e.key == 2061 then onBar = true end end
+  eq(onBar, true, "added by hand: shown even if the game says it's not learned")
+  SlashCmdList.REQUIEMLEDGER("watch remove 2061")
+  eq(#RL.charDB.watch.custom, 0); eq(RL.charDB.watch.spells[2061], nil)
+end)
+
+test("watch: show modes, settings window and debug don't break", function()
+  local W = RL.Watch
+  local d = RL.charDB.watch
+  d.show = "group"; __P.group = false
+  eq(W:Visible(), false)
+  __P.group = true; eq(W:Visible(), true)
+  d.locked = false; __P.group = false; eq(W:Visible(), true, "unlocked shows for placing")
+  d.locked, d.show = true, "combat"
+  __fire("PLAYER_REGEN_DISABLED"); eq(W:Visible(), true)
+  __fire("PLAYER_REGEN_ENABLED"); eq(W:Visible(), false)
+  d.show, d.onlyReady = "always", true
+  W:Layout()
+  W:ShowConfig(); W:RefreshConfig(); W:Debug(); W:Test(); W:Tick()
+  SlashCmdList.REQUIEMLEDGER("watch")
+  d.onlyReady = false
+  for _, e in ipairs(W:Entries()) do e.s.on = false end
+  W:Rebuild()
+  __runTimers()
+  eq(#RL.db.errors, 0, "no handler errors")
+end)
+
+
+test("watch: every spellbook spell with a cooldown is listed, highest rank, no duplicates", function()
+  local W = RL.Watch
+  W.class = "WARLOCK"
+  -- tab 1: General (Shadow Bolt rank 1: no cooldown, rank 2: 6 s, the rotation), tab 2: Death Coil (a preset), Demon Brand 1 and 2,
+  -- a passive with a cooldown, an off-spec tab that is skipped
+  local book = { { "SPELL", 686 }, { "SPELL", 695 }, { "SPELL", 6789 }, { "SPELL", 5000 }, { "SPELL", 5001 },
+    { "SPELL", 7000 }, { "FUTURESPELL", 7100 }, { "SPELL", 8000 } }
+  local cds = { [6789] = 120000, [5000] = 30000, [5001] = 30000, [7000] = 60000, [7100] = 60000, [8000] = 60000, [695] = 6000 }
+  local names = { [5000] = "Demon Brand", [5001] = "Demon Brand" }
+  local hadName = C_Spell.GetSpellName
+  C_Spell.GetSpellName = function(id) return names[id] or hadName(id) end
+  GetNumSpellTabs = function() return 3 end
+  GetSpellTabInfo = function(i)
+    if i == 1 then return "General", 1, 0, 2 end
+    if i == 2 then return "Demonology", 2, 2, 5 end
+    return "Other spec", 3, 7, 1, false, 99
+  end
+  GetSpellBookItemInfo = function(idx) local b = book[idx]; if b then return b[1], b[2] end end
+  GetSpellBaseCooldown = function(id) return cds[id] or 0 end
+  IsPassiveSpell = function(id) return id == 7000 end
+  __SPELLS[6789] = { known = true }; __SPELLS[5001] = { known = true }
+  local ok, err = pcall(function()
+    W.book = nil
+    local list = W:ScanBook()
+    eq(#list, 2, "Death Coil and Demon Brand")
+    local entries = W:Entries()
+    local keys = {}
+    for _, e in ipairs(entries) do keys[#keys + 1] = tostring(e.key) end
+    -- Death Coil (preset, learned) first, then the book spell, then presets not learned
+    eq(entries[1].key, 6789)
+    eq(entries[2].key, 5001); eq(entries[2].book, true)
+    local seen = {}
+    for _, e in ipairs(entries) do
+      assert(not seen[e.name or e.key], "listed twice: " .. tostring(e.name)); seen[e.name or e.key] = true
+    end
+    -- settings saved under rank 1 stay with the spell when rank 2 is in the book
+    RL.charDB.watch.spells[5001] = nil
+    RL.charDB.watch.spells[5000] = { on = true, glow = "ring", bars = true }
+    eq(W:KeyFor("Demon Brand", 5001), 5000)
+    __P.combat = true; W.book = nil
+    eq(W:ScanBook(), nil, "not read in combat")
+    __P.combat = false
+  end)
+  C_Spell.GetSpellName = hadName
+  GetNumSpellTabs, GetSpellTabInfo, GetSpellBookItemInfo, GetSpellBaseCooldown, IsPassiveSpell = nil, nil, nil, nil, nil
+  RL.charDB.watch.spells[5000] = nil
+  W.book = nil
+  if not ok then error(err, 0) end
+end)
+
+
+test("raids: PUGs don't count for attendance or guild records; attendance per raid size", function()
+  local Rd = RL.Raids
+  local saved = RL.db.raids
+  local kills, records = RL.db.guildKills, RL.db.raidRecords
+  RL.db.raids, RL.db.guildKills, RL.db.raidRecords = {}, {}, {}
+  local ok, err = pcall(function()
+    local t = math.floor(GetServerTime())
+    local function raid(daysAgo, guildN, size, maxPlayers)
+      local roster = {}
+      roster["Tester Ironside-CAMWOWEU4Realm8PvP"] = true
+      if guildN > 1 then roster["Friend-Forever"] = true end
+      for i = 3, guildN do roster["Member" .. i .. "-Forever"] = true end
+      local r = { start = t - daysAgo * 86400, order = { 1 }, bosses = { [1] = { pulls = 1, kills = 1, deaths = 0 } },
+        kills = 1, wipes = 0, deaths = 0, roster = roster, size = size, maxPlayers = maxPlayers, name = "Raid" }
+      table.insert(RL.db.raids, r)
+      return r
+    end
+    local g10 = raid(1, 8, 10, 10)
+    raid(2, 15, 20, 20)
+    local pug = raid(3, 6, 40, 40)          -- Onyxia with six of us
+    local old = raid(4, 9, 10, nil)          -- an older record: format from its size
+    eq(Rd.Kind(g10), "guild"); eq(Rd.Kind(pug), "pug"); eq(Rd.Size(old), 10)
+    local _, total = Rd:Attendance(30)
+    eq(total, 3, "three guild nights, the PUG left out")
+    local _, ten = Rd:Attendance(30, 10)
+    eq(ten, 2)
+    local sizes = Rd:Sizes(30)
+    eq(#sizes, 2); eq(sizes[1], 10); eq(sizes[2], 20)
+    -- Right-click: the PUG counts after all, and back
+    Rd:CycleKind(pug); eq(Rd.Kind(pug), "guild"); eq(pug.kind, "guild")
+    Rd:CycleKind(pug); eq(Rd.Kind(pug), "pug"); eq(pug.kind, nil, "back to what it says by itself")
+    -- A kill in a PUG: no guild first kill, no guild record
+    Rd.current = pug
+    Rd:EncounterStart(77, "Onyxia")
+    __advance(60)
+    Rd:EncounterEnd(77, "Onyxia", 1)
+    eq(RL.db.guildKills[77], nil); eq(RL.db.raidRecords[77], nil)
+    Rd.current = g10
+    Rd:EncounterStart(78, "Boss")
+    __advance(60)
+    Rd:EncounterEnd(78, "Boss", 1)
+    assert(RL.db.guildKills[78], "guild raid: first kill")
+    Rd.current = nil
+    RL.UI:ShowView("raids", "history"); RL.UI:ShowView("raids", "attendance")
+  end)
+  RL.db.raids, RL.db.guildKills, RL.db.raidRecords = saved, kills, records
+  Rd.current = nil
+  if not ok then error(err, 0) end
+end)
+
+
+test("watch procs: off by default; a ticked proc gets its own game-drawn slot and a ring on its spell's button", function()
+  local W = RL.Watch
+  W.class = "WARLOCK"
+  local made = {}
+  local had = CreateFrame
+  CreateFrame = function(kind, name, parent, template)
+    local f = had(kind, name, parent, template)
+    if kind == "AuraContainer" then
+      local order = {}
+      f.AddAuraSlot = function(_, key, filter, opts) order[#order + 1] = "slot"; f.opts = opts; opts.initializeFrame(__stub()) end
+      f.SetUnit = function(_, unit) order[#order + 1] = "unit"; f.unit = unit end
+      f.order = order
+      made[#made + 1] = f
+    end
+    return f
+  end
+  local hadAction = GetActionInfo
+  ActionButton3 = __stub(); ActionButton3.action = 3
+  GetActionInfo = function(slot) if slot == 3 then return "spell", 686 end end
+  local ok, err = pcall(function()
+    local list = W:ProcEntries()
+    eq(list[1].key, "shadowtrance"); eq(list[1].s.on, false)
+    W:BuildProcs()
+    eq(#made, 0, "nothing made while nothing is ticked")
+    list[1].s.on = true
+    __P.combat = true; W:BuildProcs(); eq(#made, 0, "not in combat")
+    __P.combat = false; __fire("PLAYER_REGEN_ENABLED")
+    eq(#made, 2, "the proc icon and the Shadow Bolt ring")
+    eq(made[1].order[1], "slot", "filter before the unit"); eq(made[1].order[2], "unit"); eq(made[1].unit, "player")
+    eq(made[1].opts.candidateFilters.includeSpellIDs[17941], 1)
+    assert(W.procSlots["B:shadowtrance:ActionButton3"], "ring on the Shadow Bolt button")
+    GetActionInfo = function() return nil end
+    W:BuildProcs()
+    eq(W.procSlots["B:shadowtrance:ActionButton3"].on, false, "ring off when the button changes")
+    list[1].s.on = false
+    W:BuildProcs()
+    eq(W.procSlots["P:shadowtrance"].on, false, "off again")
+    eq(#made, 2, "nothing new made")
+    RL.charDB.watch.locked = false; list[1].s.on = true; W:ProcPlaceholders(); RL.charDB.watch.locked = true
+    list[1].s.on = false
+    W:ShowConfig()
+    NemuxWatchConfig.procBtn.scripts.OnClick()
+    W:RefreshConfig()
+    NemuxWatchConfig.cdBtn.scripts.OnClick()
+  end)
+  CreateFrame, GetActionInfo, ActionButton3 = had, hadAction, nil
+  wipe(W.procSlots); wipe(W.procButtons)
+  if not ok then error(err, 0) end
+end)
+
+
+test("watch procs: add any proc by name, its ID is learned when seen out of combat; or by ID; remove it", function()
+  local W = RL.Watch
+  W.class = "PRIEST"
+  local made = 0
+  local had = CreateFrame
+  CreateFrame = function(kind, ...)
+    local f = had(kind, ...)
+    if kind == "AuraContainer" then made = made + 1 end
+    return f
+  end
+  local ok, err = pcall(function()
+    reset()
+    W.SCAN_MAX, W.SCAN_STEP = 3000, 1000
+    local c = W:AddProc("Insight")
+    eq(c.name, "Insight"); eq(next(c.ids), nil, "not seen yet")
+    local e
+    for _, x in ipairs(W:ProcEntries()) do if x.key == c.key then e = x end end
+    eq(e.pending, true); eq(e.custom, true); eq(e.s.on, true)
+    eq(made, 0, "no slot without an ID")
+    __P.combat = true; W.inCombat = true
+    __P.buffs = { buff("Insight", 1299999, 10) }
+    eq(W:LearnProcs(), false, "not in combat")
+    __P.combat = false; W.inCombat = false
+    __fire("UNIT_AURA", "player"); __advance(1); __runTimers()
+    eq(c.ids[1299999], true, "learned from the buff")
+    eq(made, 1, "its slot is made")
+    eq(W:AddProc("1300001").name, "Spell 1300001", "by ID")
+    eq(W:AddProc(""), nil)
+    W:RemoveProc(c.key)
+    local left = 0
+    for _, x in ipairs(RL.charDB.watch.customProcs) do left = left + 1 end
+    eq(left, 1)
+    W:RemoveProc("c:spell 1300001")
+    eq(#RL.charDB.watch.customProcs, 0)
+    -- By name, found among all spells without waiting for a proc
+    local c2 = W:AddProc("Spell 2500")
+    eq(next(c2.ids), nil)
+    for _ = 1, 5 do __runTimers(); __advance(0.1) end
+    eq(c2.ids[2500], true, "found by its name")
+    W:RemoveProc(c2.key)
+    -- Several spells share the name: those are guesses until the real buff is seen
+    __P.buffs = {}
+    local getName = C_Spell.GetSpellName
+    C_Spell.GetSpellName = function(id) if id == 700 or id == 1900 then return "Insight" end return getName(id) end
+    local c3 = W:AddProc("Insight")
+    for _ = 1, 5 do __runTimers(); __advance(0.1) end
+    C_Spell.GetSpellName = getName
+    eq(c3.ids[700], true); eq(c3.ids[1900], true); eq(c3.guessed, true)
+    __P.buffs = { buff("Insight", 1299999, 10) }
+    __fire("UNIT_AURA", "player"); __advance(1); __runTimers()
+    eq(c3.ids[1299999], true, "the real buff's ID")
+    eq(c3.ids[700], nil, "the guesses are dropped"); eq(c3.guessed, nil)
+    W:RemoveProc(c3.key)
+  end)
+  CreateFrame = had
+  __P.buffs = {}
+  W.SCAN_MAX, W.SCAN_STEP = 1400000, 20000
+  wipe(W.procSlots); wipe(W.procButtons)
+  if not ok then error(err, 0) end
+end)
+
 print(string.format("\n%d passed, %d failed", passed, failed))
 if failed > 0 then error("tests failed", 0) end

@@ -32,6 +32,7 @@ local HELP = {
   "/rq loot [player or item] — the loot log (from Gargul / RCLootCouncil); /rq loot players or raids to group it",
   "/rq ignore <shift-click item> — never count it as an elixir/flask; /rq ignore lists; /rq unignore <item>",
   "/rq track — show the recipe tracker; /rq track clear — stop tracking",
+  "/rq watch — spell icons that glow when ready · /rq watch add|remove <name, ID or shift-click> · /rq watch test · /rq watch debug",
 }
 
 local function diag()
@@ -56,6 +57,7 @@ SLASH_REQUIEMLEDGER1 = "/rq"
 SLASH_REQUIEMLEDGER2 = "/requiem"
 SlashCmdList.REQUIEMLEDGER = function(msg)
   local cmd, rest = (msg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+  local rawRest = (msg or ""):match("^%s*%S*%s*(.-)%s*$") or "" -- spell names and links keep their case
   if cmd == "" then
     RL.UI:Toggle()
   elseif cmd == "help" or cmd == "?" then
@@ -128,6 +130,29 @@ SlashCmdList.REQUIEMLEDGER = function(msg)
     RL.Export:ShowText("Weekly report", function() return RL.Weekly:FullText() end)
   elseif cmd == "track" then
     if rest == "clear" then RL.Tracker:Clear(); RL:Print("Tracking stopped.") else RL.Tracker:Show() end
+  elseif cmd == "watch" or cmd == "w" then
+    local W = RL.Watch
+    local sub, arg = rawRest:match("^(%S*)%s*(.-)$")
+    sub = (sub or ""):lower()
+    if sub == "add" or sub == "remove" or sub == "del" then
+      local id = W:Find(arg)
+      if not id then
+        RL:Print("No spell \"%s\". Use its exact name, its spell ID, or shift-click it from your spellbook.", arg)
+      elseif sub == "add" then
+        W:Add(id); RL:Print("Watching %s. /rq watch to change how it shows.", C_Spell.GetSpellName(id) or id)
+      else
+        W:Remove(id); RL:Print("Stopped watching %s.", C_Spell.GetSpellName(id) or id)
+      end
+    elseif sub == "test" then W:Test()
+    elseif sub == "debug" then W:Debug()
+    elseif sub == "unlock" or sub == "move" then W:SetLocked(false); RL:Print("Drag the green box, right-click it to lock.")
+    elseif sub == "lock" then W:SetLocked(true)
+    elseif sub == "reset" then
+      W:ResetPosition()
+      RL:Print("Spell watch icons moved back under the middle of the screen.")
+    else
+      W:ToggleConfig()
+    end
   elseif cmd == "raids" or cmd == "raid" then
     RL.UI:Show("raids")
   elseif cmd == "assign" or cmd == "assignments" then

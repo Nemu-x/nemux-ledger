@@ -166,6 +166,16 @@ local function buildMe(p)
   p.profEmpty:SetPoint("TOPLEFT", 324, -156)
   p.profEmpty:SetWidth(270)
   p.profEmpty:SetText("No professions learned yet.")
+
+  -- Right: spell watch
+  local watchTitle = SectionTitle(p, "Spell watch", 284)
+  watchTitle:SetPoint("TOPLEFT", 324, -268)
+  p.watchText = T.Text(p, 12, "silver")
+  p.watchText:SetPoint("TOPLEFT", 324, -292)
+  p.watchText:SetWidth(270)
+  p.watchText:SetWordWrap(false)
+  p.watchBtn = Button(p, "Watch cooldowns", 270, function() RL.Watch:ShowConfig() end)
+  p.watchBtn:SetPoint("TOPLEFT", 324, -312)
 end
 
 local function refreshMe(p)
@@ -229,6 +239,12 @@ local function refreshMe(p)
   local parts = {}
   for _, e in ipairs(secondary) do parts[#parts + 1] = e.name .. " " .. T.Color(e.rank, "silver") end
   p.secText:SetText(#parts > 0 and table.concat(parts, T.Color("  ·  ", "muted")) or T.Color("None", "muted"))
+
+  -- Spell watch
+  local names = {}
+  for _, e in ipairs(RL.Watch.active or {}) do names[#names + 1] = e.name or tostring(e.key) end
+  p.watchText:SetText(#names > 0 and table.concat(names, T.Color("  ·  ", "muted"))
+    or T.Color("Icons that glow when a spell is ready. Pick yours:", "muted"))
 end
 
 -- ---------------------------------------------------------------------------
@@ -494,7 +510,18 @@ local function guildRow(p, i)
       b:SetPoint("LEFT", x + (k - 1) * 62, 0)
     end
   end
-  row:SetScript("OnClick", function(self)
+  row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  row:SetScript("OnClick", function(self, button)
+    if self.data and self.data.session then
+      if button == "RightButton" then
+        RL.Raids:CycleKind(self.data.session)
+        UI:Refresh()
+        local fn = self:GetScript("OnEnter")
+        if fn then fn(self) end
+      end
+      return
+    end
+    if button == "RightButton" then return end
     if p.view == "members" and self.data and self.data.name then return UI.ShowProfile(self.data.name) end
     if self.data and self.data.profile then return UI.ShowProfile(self.data.profile) end
     if self.data and self.data.header then RL.Guild:ToggleProfession(self.data) end
@@ -1577,6 +1604,8 @@ end
 local READY_LABEL = { food = "Food", flask = "Flask", elixir = "Elixir", weapon = "Weapon", potions = "Pots" }
 local READY_COLOR = { o = "ok", s = "warn", m = "bad", u = "muted" }
 
+local raidSize -- Attendance: nil = every guild raid, or one raid format (10, 20, 40...)
+
 local function buildRaids(p)
   buildList(p, { { "history", "History" }, { "attendance", "Attendance" }, { "ready", "Ready check" }, { "assign", "Assign" } }, 0, GUILD_ROWS)
   p.days = 30
@@ -1586,6 +1615,19 @@ local function buildRaids(p)
     UI:Refresh()
   end)
   p.daysBtn:SetPoint("RIGHT", p.viewBtns[#p.viewBtns], "LEFT", -10, 0)
+  -- Attendance per raid format: all guild raids, or only 10-man, 20-man...
+  p.sizeBtn = T.Button(p, "All sizes", 96, 18, function()
+    local sizes = RL.Raids:Sizes(p.days)
+    local nextSize = sizes[1]
+    for i, n in ipairs(sizes) do
+      if n == raidSize then nextSize = sizes[i + 1] end
+    end
+    if raidSize == nil then nextSize = sizes[1] end
+    raidSize = nextSize
+    p.offset = 0
+    UI:Refresh()
+  end)
+  p.sizeBtn:SetPoint("TOPRIGHT", 0, -48)
   p.sub:SetWidth(166) -- stays left of the buttons
   p.sub:SetWordWrap(false)
 end
@@ -1605,10 +1647,17 @@ local function sessionTip(s)
       if b.deaths > 0 then right = right .. "  ·  " .. b.deaths .. " deaths" end
       GameTooltip:AddDoubleLine(b.name or ("Boss " .. id), right, 0.9, 0.9, 0.9, col[1], col[2], col[3])
     end
-    local n = 0
-    for _ in pairs(s.roster) do n = n + 1 end
+    local n, size = RL.Raids.Count(s)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(string.format("%d guild members  ·  deaths counted from members with Nemux Ledger", n), m[1], m[2], m[3], true)
+    local kind = RL.Raids.Kind(s)
+    local why = s.kind and "set by you" or string.format("%d of %d from the guild", n, size)
+    if kind == "guild" then
+      GameTooltip:AddLine("Guild raid (" .. why .. "): counts for attendance.", T.c.ok[1], T.c.ok[2], T.c.ok[3], true)
+    else
+      GameTooltip:AddLine("PUG (" .. why .. "): not counted for attendance.", T.c.warn[1], T.c.warn[2], T.c.warn[3], true)
+    end
+    GameTooltip:AddLine("Right-click: count it as " .. (kind == "guild" and "a PUG" or "a guild raid") .. ".", m[1], m[2], m[3], true)
     GameTooltip:Show()
   end
 end
@@ -1704,6 +1753,12 @@ local function refreshRaids(p)
   p.more:SetText("")
   p.daysBtn:SetShown(p.view == "attendance")
   p.daysBtn:SetLabel(p.days .. " days")
+  local sizes = Rd:Sizes(p.days)
+  local found = false
+  for _, n in ipairs(sizes) do if n == raidSize then found = true end end
+  if not found then raidSize = nil end
+  p.sizeBtn:SetShown(p.view == "attendance" and #sizes > 1)
+  p.sizeBtn:SetLabel(raidSize and (raidSize .. "-man") or "All sizes")
   p.title:SetText("Raid Center")
   local kills = 0
   for _ in pairs(RL.db.guildKills) do kills = kills + 1 end
@@ -1713,16 +1768,17 @@ local function refreshRaids(p)
   local list = {}
   if p.view == "history" then
     setHeaders(p, { name = "RAID", zone = "BOSSES", rank = "TIME", ledger = "DEATHS" })
-    p.note:SetText("Recorded by your client while you raid. Hover a raid for each boss.")
+    p.note:SetText("Recorded by your client while you raid. Hover a raid for each boss; right-click: guild raid or PUG.")
     p.empty:SetText("No raids recorded yet.\nEnter a raid and pull a boss: kills, wipes, times and deaths are kept here.")
     for _, s in ipairs(RL.db.raids) do
       if #s.order > 0 or s == Rd.current then list[#list + 1] = s end
     end
   elseif p.view == "attendance" then
     setHeaders(p, { name = "MEMBER", zone = "ATTENDANCE  ·  NIGHTS", rank = "LAST RAID" })
-    local rows, total = Rd:Attendance(p.days)
+    local rows, total = Rd:Attendance(p.days, raidSize)
     list = rows
-    p.note:SetText(string.format("%d raid nights in the last %d days, as seen by your client.", total, p.days))
+    p.note:SetText(string.format("%d guild raid night%s%s in the last %d days. PUGs (under half from the guild) don't count.",
+      total, total == 1 and "" or "s", raidSize and (", " .. raidSize .. "-man") or "", p.days))
     p.empty:SetText("No raid nights in this period yet.")
   elseif p.view == "assign" then
     setHeaders(p, { name = "SPELL", zone = "WHO" })
@@ -1748,9 +1804,13 @@ local function refreshRaids(p)
       row.level:SetText(""); row.zone:SetText(""); row.rank:SetText(""); row.ledger:SetText("")
       row:SetAlpha(1)
       if p.view == "history" then
-        row.data = { tip = sessionTip(d) }
+        row.data = { tip = sessionTip(d), session = d }
         local live = d == Rd.current
-        row.name:SetText(T.Color(date("%b %d", d.start), "muted") .. "  " .. (d.name or "Raid") .. (live and T.Color("  live", "ok") or ""))
+        local pug = Rd.Kind(d) == "pug"
+        row.name:SetText(T.Color(date("%b %d", d.start), "muted") .. "  " .. (d.name or "Raid")
+          .. T.Color("  " .. Rd.Size(d), "muted") .. (pug and T.Color("  PUG", "warn") or "")
+          .. (live and T.Color("  live", "ok") or ""))
+        if pug then row:SetAlpha(0.7) end
         row.zone:SetText(string.format("%s%d killed%s", "", d.kills, d.wipes > 0 and T.Color("  ·  " .. d.wipes .. " wipes", "muted") or ""))
         row.rank:SetText(RL.Raids.Duration((d.stop or math.floor(GetServerTime())) - d.start))
         row.ledger:SetText(d.deaths > 0 and T.Color(d.deaths, "bad") or T.Color("0", "muted"))

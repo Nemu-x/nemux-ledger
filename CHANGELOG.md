@@ -1,3 +1,23 @@
+# Nemux Ledger 0.10.0
+
+**Spell watch**
+- Icons for the spells you pick. An icon glows when its spell is ready to cast: off cooldown and enough mana. It works in combat. Set it up with **Watch cooldowns** on the Me tab, or type `/rq watch`.
+- Every spell in your spellbook with a cooldown is listed, Forever's own spells too (such as Demonic Brand), plus suggestions for each class (for priests: Prayer of Mending, Power Infusion, Inner Focus, Fear Ward and more). All are off until you tick them. Any other spell can be added by name, by spell ID, or with `/rq watch add` and a shift-clicked spell.
+- For each spell you choose the glow (proc glow, gold ring, flash, sparkles), a gold ring on its buttons on the default action bars, a sound and an on-screen "ready" text. Untick **Icon** to leave out the icon, so only the action-bar button glows.
+- **Out**, on by default for Prayer of Mending: while your PoM is still on someone, the icon is covered and shows who has it, how long it has left and how many jumps. The glow shows only once it's done.
+- Show the icons always, only in a group or only in combat. "Only when ready" hides the icons that are on cooldown. Tick "Move icons" to drag them, and change their size.
+- `/rq watch test` makes every icon glow for 5 seconds. `/rq watch debug` prints what the game reports for each spell.
+- **Procs**: switch the window to Procs and tick the ones you want, such as Clearcasting, Shadow Trance, Missile Barrage or Infusion of Light. The game itself draws the proc's icon while the buff is on you, with its time left and stacks, in combat too. With **Bars**, the spell the proc is for gets a gold ring on your action bar.
+- A proc that isn't listed, such as a weapon enchant's: add its buff by name or spell ID in the Procs list. Added by name, the addon looks up every spell with that name in the background, so it works right away. The first time the buff is on you out of combat, the addon learns its exact ID.
+- Overpower, Revenge, Riposte, Counterattack and Mongoose Bite are among the suggestions: they glow while they can be used.
+- The ready check and the "Out" cover follow PoM Ready by Emet (MIT).
+- The list of procs and their buff IDs comes from ProcDoc.
+
+**Raids: guild raids and PUGs**
+- A raid counts as a guild raid when at least half of it is from the guild. A PUG, like an Onyxia 40 with five of you in it, stays in History marked **PUG**, but no longer counts for attendance, guild records or guild first kills.
+- Got it wrong? Right-click a raid in History to count it as a guild raid or a PUG.
+- History shows each raid's size (10, 20, 40). Attendance can show all guild raids or only one size: the button above the list switches between them.
+
 # Nemux Ledger 0.9.2
 
 **Click to eat**

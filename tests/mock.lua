@@ -46,10 +46,14 @@ local function stub()
   f.RegisterUnitEvent = function(self, e, unit) self.events[e] = true; local u = rawget(self, 'units') or {}; rawset(self, 'units', u); u[e] = unit; eventFrames[self] = true end
   f.CreateTexture = function() return stub() end
   f.CreateFontString = function() return stub() end
+  f.CreateAnimationGroup = function() return stub() end
+  f.CreateAnimation = function() return stub() end
   f.SetText = function(self, t) self.text = t end
   f.GetText = function(self) return self.text end
   f.GetStringWidth = function() return 80 end
   f.GetWidth = function() return 60 end
+  f.GetFrameLevel = function() return 1 end
+  f.GetFrameStrata = function() return "MEDIUM" end
   f.GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end
   f.GetChecked = function(self) return self.checked end
   f.SetChecked = function(self, v) self.checked = v end
@@ -162,7 +166,27 @@ C_Container = {
     if e then return { itemID = e[1], stackCount = e[2] } end
   end,
 }
-C_Spell = { GetSpellName = function(id) return "Spell " .. id end }
+-- Spells: __SPELLS[id] = { known, cd = GetSpellCooldown's table (or __SECRET), usable }
+__SPELLS = {}
+C_Spell = {
+  GetSpellName = function(id) return "Spell " .. id end,
+  GetSpellTexture = function(id) return 200000 + id end,
+  GetSpellInfo = function(name)
+    local id = tonumber(tostring(name):match("^Spell (%d+)$"))
+    if id then return { spellID = id, name = name } end
+  end,
+  GetSpellCooldown = function(id)
+    local sp = __SPELLS[id]
+    return sp and sp.cd or { isActive = false, isOnGCD = false, startTime = 0, duration = 0 }
+  end,
+  IsSpellUsable = function(id)
+    local sp = __SPELLS[id]
+    if sp and sp.usable ~= nil then return sp.usable end
+    return true
+  end,
+}
+__GetSpellCooldown = C_Spell.GetSpellCooldown -- tests that replace it put this back
+function IsPlayerSpell(id) local sp = __SPELLS[id]; return sp ~= nil and sp.known ~= false end
 C_ClassColor = { GetClassColor = function() return { WrapTextInColorCode = function(_, t) return t end } end }
 function GetWeaponEnchantInfo()
   if __P.weapon then return true, __P.weapon * 1000, 0, 0, false, 0 end

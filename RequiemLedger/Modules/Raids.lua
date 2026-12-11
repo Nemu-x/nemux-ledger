@@ -2,7 +2,8 @@
 --   * sessions: one per raid instance visit (start, end, who from the guild was there)
 --   * pulls: ENCOUNTER_START / ENCOUNTER_END -> kills, wipes, kill time, guild records
 --   * deaths: your own, plus guild mates with Nemux Ledger (their death messages)
---   * attendance: raid nights each guild member was in, as seen by this client
+--   * attendance: guild raid nights each guild member was in, as seen by this client. A raid is a guild raid
+--     when at least half of it is from the guild (a PUG Onyxia with 5 of us doesn't count); set by hand in History.
 --   * ready check: members with Nemux Ledger report their own consumables
 -- Forever has no combat log for addons and hides much in raids (secrets), so
 -- nothing here reads other players' auras or combat data.
@@ -46,10 +47,11 @@ end
 -- ---------------------------------------------------------------------------
 -- Rd.sim = { name, id }: the raid test (/rq demo raid) stands in for the zone.
 local function inRaid()
-  if Rd.sim then return Rd.sim.name, Rd.sim.id end
+  if Rd.sim then return Rd.sim.name, Rd.sim.id, Rd.sim.max end
   local kind, name, instanceID = RL.Context:Instance()
   if kind ~= "raid" then return nil end
-  return name, instanceID
+  local _, _, _, _, maxPlayers = GetInstanceInfo()
+  return name, instanceID, num(maxPlayers) and maxPlayers > 0 and maxPlayers or nil
 end
 
 function Rd:SnapshotRoster()
@@ -69,7 +71,7 @@ function Rd:SnapshotRoster()
 end
 
 function Rd:Begin()
-  local name, instanceID = inRaid()
+  local name, instanceID, maxPlayers = inRaid()
   if not name then return end
   local list = RL.db.raids
   local last = list[1]
@@ -78,7 +80,7 @@ function Rd:Begin()
     last.stop = nil
   elseif not (self.current and self.current.instanceID == instanceID and list[1] == self.current) then
     self.current = { id = RL.DB:NextEventId() or tostring(now()), instanceID = instanceID, name = name, start = now(),
-      bosses = {}, order = {}, kills = 0, wipes = 0, deaths = 0, roster = {}, size = 0 }
+      bosses = {}, order = {}, kills = 0, wipes = 0, deaths = 0, roster = {}, size = 0, maxPlayers = maxPlayers }
     table.insert(list, 1, self.current)
     while #list > MAX_SESSIONS do table.remove(list) end
   end
@@ -135,9 +137,14 @@ function Rd:EncounterEnd(id, name, success)
   if won then
     b.kills = b.kills + 1
     s.kills = s.kills + 1
+    pcall(self.SnapshotRoster, self)
+    -- Guild records and first kills come from guild raids only, not a PUG with a few of us in it.
+    local guildRaid = Rd.Kind(s) == "guild"
     local secs = pull and pull.id == id and math.floor(GetTime() - pull.start) or nil
     if secs and secs > 5 then
       b.best = math.min(b.best or secs, secs)
+    end
+    if secs and secs > 5 and guildRaid then
       local rec = RL.db.raidRecords[id]
       if not rec or secs < rec.secs then
         local beat = rec ~= nil
@@ -148,7 +155,7 @@ function Rd:EncounterEnd(id, name, success)
         end
       end
     end
-    if not RL.db.guildKills[id] then
+    if guildRaid and not RL.db.guildKills[id] then
       RL.db.guildKills[id] = { ts = now(), name = b.name, instance = s.name }
       if RL.Chronicle then RL.Chronicle:Add("kill", "", tostring(id), b.name or "?") end
       RL:Print("|cffffd100Guild first kill:|r %s!", b.name or "a boss")
@@ -180,13 +187,62 @@ local function night(ts)
   return date("%Y-%m-%d", ts - 6 * 3600) -- a raid after midnight belongs to the evening before
 end
 
--- Rows: { name, classFile, online, nights, total, pct, last }
-function Rd:Attendance(days)
+Rd.GUILD_SHARE = 0.5 -- at least this share of the raid from the guild: a guild raid
+
+-- Guild members seen in the raid, and the raid's size (most people in the group at once).
+function Rd.Count(s)
+  local n = 0
+  for _ in pairs(s.roster or {}) do n = n + 1 end
+  return n, math.max(s.size or 0, n)
+end
+
+-- "guild" or "pug": set by hand (s.kind), or from who was there.
+function Rd.Kind(s)
+  if s.kind == "guild" or s.kind == "pug" then return s.kind end
+  local n, size = Rd.Count(s)
+  if size <= 0 then return "guild" end
+  return n / size >= Rd.GUILD_SHARE and "guild" or "pug"
+end
+
+-- The raid's format: 10, 20, 40... from the instance, or from how many were there (older records).
+function Rd.Size(s)
+  if num(s.maxPlayers) and s.maxPlayers > 0 then return s.maxPlayers end
+  local _, size = Rd.Count(s)
+  if size <= 10 then return 10 end
+  if size <= 20 then return 20 end
+  if size <= 25 then return 25 end
+  return 40
+end
+
+-- Right-click in History: guild raid <-> PUG. A choice that matches what the raid says by itself is not kept.
+function Rd:CycleKind(s)
+  local want = Rd.Kind(s) == "guild" and "pug" or "guild"
+  local auto = Rd.Kind({ roster = s.roster, size = s.size })
+  s.kind = want ~= auto and want or nil
+  RL:Fire("RL_RAIDS_UPDATED")
+end
+
+-- Raid sizes among the guild raids of the last `days` days, smallest first.
+function Rd:Sizes(days)
+  local since = now() - (days or 30) * 86400
+  local seen, out = {}, {}
+  for _, s in ipairs(RL.db.raids) do
+    if s.start >= since and #s.order > 0 and Rd.Kind(s) == "guild" then
+      local n = Rd.Size(s)
+      if not seen[n] then seen[n] = true; out[#out + 1] = n end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+-- Rows: { name, classFile, online, nights, total, pct, last }. Guild raids only; size: only that format.
+function Rd:Attendance(days, size)
   local since = now() - (days or 30) * 86400
   local nights, total = {}, 0
   local per = {}
   for _, s in ipairs(RL.db.raids) do
-    if s.start >= since and #s.order > 0 then
+    if s.start >= since and #s.order > 0 and Rd.Kind(s) == "guild" and (not size or Rd.Size(s) == size) then
       local n = night(s.start)
       if not nights[n] then nights[n] = {}; total = total + 1 end
       for who in pairs(s.roster) do
