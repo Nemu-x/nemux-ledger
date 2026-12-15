@@ -25,7 +25,7 @@
 - **Crafting requests.** Ask a crafter for a craft. They get it even if they log in later, and you see each step.
 - **Profession cooldowns.** Mooncloth, transmutes and the Salt Shaker for your characters and the guild.
 - **Raid Center.** Raid history with kills, wipes, times and deaths, guild first kills and records, attendance, and a ready check report.
-- **Buff assignments.** Priests give Power Infusion and druids Innervate to a guild mate. The mage asks with one macro (it can cast Arcane Power too), the priest gets a countdown to NOW and casts with one key.
+- **Buff assignments.** Priests give Power Infusion and druids Innervate to a guild mate. The mage asks with one macro (it can cast Arcane Power too), the priest gets a countdown to NOW and casts with one key. A healer asks their druid for Innervate the same way, without the countdown.
 - **Member profiles** and a **Guild Chronicle** of first kills, level caps, feats and new members.
 - **Leaderboards.** Deaths (all time and this week) and honorable kills, a guild death feed, and a weekly report ready for Discord.
 - **Feats.** 73 small achievements plus guild goals with progress bars.

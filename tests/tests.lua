@@ -788,6 +788,23 @@ test("tracker: shopping list adds up reagents and follows the bags", function()
   eq(RequiemLedgerTracker:IsShown(), true)
   RL.Tracker:Change(7818, -3)
   eq(RL.Tracker:IsTracked(7818), false)
+  -- Two recipes sharing a reagent: each lists its own, the 3 rods go to the first one first.
+  RL.Tracker:Toggle(7420)
+  __SCHEM[990420] = { { 2842, 2 }, { 4470, 2 } }
+  RL.Tracker:Toggle(990420); RL.Tracker:Toggle(7818); RL.Tracker:Change(7818, 1) -- 2 + 2 needed, 3 in bags
+  recipes, mats = RL.Tracker:Needs()
+  eq(#recipes, 2)
+  local got, owned = 0, {}
+  for _, r in ipairs(recipes) do
+    owned[r.id] = #r.mats
+    for _, o in ipairs(r.mats) do
+      if o.mat.itemID == 2842 then got = got + o.bags; eq(o.need, 2); eq(o.mat.need, 4) end
+    end
+  end
+  eq(owned[7818], 1); eq(owned[990420], 2)
+  eq(got, 3, "what you have is not counted twice")
+  RL.Tracker:Update()
+  RL.Tracker:Toggle(7818)
   RL.Tracker:Clear()
   eq(RequiemLedgerTracker:IsShown(), false)
   __SCHEM_OPEN = false; __P.items[2842] = nil
@@ -1581,25 +1598,29 @@ test("assign: a priest gives Power Infusion to a mage; the mage asks; the priest
   eq(As.alert, nil, "not my mage")
 
   -- In combat the game hides the whisper: a request only while my mage is in my group.
-  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   eq(As.alert, nil, "not in a group")
   __P.group = true
   __P.units = { party1 = "Player-1-00000099" }
-  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   eq(As.alert, nil, "my mage is not in the group: a stranger's whisper")
   __P.units = { party1 = "Player-1-00000099", party2 = "Player-1-0000000F" }
   -- The name is hidden but the GUID is readable: someone else's.
   __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET, "", "", "", "", 0, 0, "", 0, 1, "Player-1-00000099")
   eq(As.alert, nil, "a readable GUID that is not my mage")
   __P.instance = "pvp"
-  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   eq(As.alert, nil, "never on a battleground")
   __P.instance = "none"
-  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  -- Single whispers are just people writing; my mage's macro sends two at once.
+  __advance(1); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __advance(1); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(As.alert, nil, "single whispers never start it")
+  __advance(1); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __advance(0.2); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   assert(As.alert and As.alert.hidden and As.alert.who == nil, "hidden whisper alert")
   local at = As.alert.at
   __advance(1)
-  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   eq(As.alert.at, at, "one countdown at a time")
   -- The addon request for the same moment replaces it, with the name.
   eq(As.OnMessage("Friend-Forever", "Friend", "PARTY", "B|1|0.7.0|r|pi|14"), "0.7.0")
@@ -1607,7 +1628,7 @@ test("assign: a priest gives Power Infusion to a mage; the mage asks; the priest
   __advance(15); As:Tick()
   assert(RL.Notify.shouts[#RL.Notify.shouts]:find("Power Infusion > Friend", 1, true), RL.Notify.shouts[#RL.Notify.shouts])
   As:Dismiss()
-  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   __advance(16); As:Tick()
   assert(RL.Notify.shouts[#RL.Notify.shouts]:find("Power Infusion  NOW", 1, true), RL.Notify.shouts[#RL.Notify.shouts])
   As:Dismiss()
@@ -1635,7 +1656,7 @@ test("assign: the mage side - who gives me what, asking now or after Arcane Powe
   local rows = As:Rows()
   eq(rows[1].section, "FOR YOU"); eq(rows[2].role, "get"); eq(rows[2].giver, "Friend-Forever")
   RL.UI:ShowView("raids", "assign")
-  assert(As:MacroBody("pi", "get"):find("/cast Spell 12042\n/w Friend PI\n/rq pi ap", 1, true), As:MacroBody("pi", "get"))
+  assert(As:MacroBody("pi", "get"):find("/cast Spell 12042\n/w Friend PI\n/w Friend Power Infusion please\n/rq pi ap", 1, true), As:MacroBody("pi", "get"))
 
   -- Asking with no Arcane Power: now.
   __sent = {}
@@ -1723,18 +1744,115 @@ test("assign: a druid's Innervate - a whisper to the assigned healer, a toast fo
 
   -- In combat the whisper is hidden: a toast while my druid is in my group.
   __P.group = true
-  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
   eq(RL.Notify.Find("assign"), nil, "the druid is not in my group")
   __P.units = { party1 = "Player-1-0000000F" }
-  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(RL.Notify.Find("assign"), nil, "it could be anyone's whisper")
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET, "", "", "", "", 0, 0, "", 0, 1, "Player-1-0000000F")
   toast = RL.Notify.Find("assign")
-  assert(toast, "hidden whisper toast")
+  assert(toast, "surely the druid: toast")
   eq(As.alert, nil)
   toast:Hide()
   __P.group, __P.units = nil, nil
 
   RL.db.assign["Friend-Forever"] = nil
   UnitClass = hadClass
+end)
+
+test("assign: asking for Innervate - the macro is offered and follows the druid; the druid gets one NOW", function()
+  local As = RL.Assign
+  local hadClass, hadCombat = UnitClass, InCombatLockdown
+  local hadIndex, hadEdit, hadCreate = GetMacroIndexByName, EditMacro, CreateMacro
+  local macros = {}
+  GetMacroIndexByName = function(n) return macros[n] and 1 or 0 end
+  CreateMacro = function(n, _, body) macros[n] = body; return 1 end
+  EditMacro = function(_, n, _, body) macros[n] = body; return 1 end
+
+  -- The healer: a druid picks me, a card offers the macro, a click makes it.
+  UnitClass = function() return "Priest", "PRIEST" end
+  RL.Guild:ScanRoster()
+  local mine = "B|1|0.10.0|a|inn:Tester Ironside-CAMWOWEU4Realm8PvP"
+  As.OnMessage("Friend-Forever", "Friend", "GUILD", mine)
+  local card = RL.Notify.Find("assignmacro-inn")
+  assert(card, "macro card")
+  card.scripts.OnClick(card, "LeftButton")
+  local name = "NL Ask Innervate"
+  eq(macros[name], "#showtooltip\n/w Friend Innervate\n/w Friend Innervate please\n/rq inn")
+  -- Asking: now, nothing to wait out.
+  __advance(3); __sent = {}
+  SlashCmdList.REQUIEMLEDGER("inn")
+  eq(__sent[1].msg, "B|1|" .. RL.version .. "|r|inn|0"); eq(__sent[1].target, "Friend")
+  -- Another druid takes over in combat: the macro is rewritten after the fight.
+  InCombatLockdown = function() return true end
+  As.OnMessage("Friend-Forever", "Friend", "GUILD", "B|1|0.10.0|a|")
+  As.OnMessage("Sleepy-Forever", "Sleepy", "GUILD", mine)
+  assert(macros[name]:find("/w Friend", 1, true), "not in combat")
+  InCombatLockdown = hadCombat
+  __fire("PLAYER_REGEN_ENABLED")
+  assert(macros[name]:find("/w Sleepy Innervate", 1, true), macros[name])
+  RL.db.assign["Friend-Forever"], RL.db.assign["Sleepy-Forever"] = nil, nil
+  for _, k in ipairs({ "assignmacro-inn", "assign" }) do
+    local t = RL.Notify.Find(k)
+    if t then t:Hide() end
+  end
+
+  -- The druid: the healer's whispered word calls NOW at once.
+  UnitClass = function() return "Druid", "DRUID" end
+  RL.Guild:ScanRoster()
+  SlashCmdList.REQUIEMLEDGER("assign inn friend")
+  RL.Notify.shouts = {} -- it keeps only the last 20
+  local n = 0
+  __fire("CHAT_MSG_WHISPER", "Innervate", "Friend-Forever")
+  eq(#RL.Notify.shouts, n + 1)
+  As.OnMessage("Friend-Forever", "Friend", "WHISPER", "B|1|0.10.0|r|inn|0")
+  eq(#RL.Notify.shouts, n + 1, "whisper + addon message: one NOW")
+  __fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 29166)
+  eq(As.alert, nil, "cast: the alert goes")
+
+  -- In combat, hidden whisper first, then the addon message: one NOW, with the name.
+  __P.group, __P.units = true, { party1 = "Player-1-0000000F" }
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(#RL.Notify.shouts, n + 2); assert(As.alert.hidden)
+  As.OnMessage("Friend-Forever", "Friend", "PARTY", "B|1|0.10.0|r|inn|0")
+  eq(#RL.Notify.shouts, n + 2, "not called twice"); eq(As.alert.who, "Friend-Forever")
+  As:Dismiss()
+  -- And the other way round.
+  As.OnMessage("Friend-Forever", "Friend", "PARTY", "B|1|0.10.0|r|inn|0")
+  __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET); __fire("CHAT_MSG_WHISPER", __SECRET, __SECRET)
+  eq(#RL.Notify.shouts, n + 3, "not called twice"); eq(As.alert.who, "Friend-Forever")
+  As:Dismiss()
+
+  __P.group, __P.units = nil, nil
+  SlashCmdList.REQUIEMLEDGER("assign inn off")
+  GetMacroIndexByName, EditMacro, CreateMacro = hadIndex, hadEdit, hadCreate
+  UnitClass = hadClass
+end)
+
+test("assign: the Innervate popup is a game-drawn slot for the buff from anyone; a whisper text if refused", function()
+  local As = RL.Assign
+  local hadClass, had = UnitClass, CreateFrame
+  local made = {}
+  UnitClass = function() return "Priest", "PRIEST" end
+  CreateFrame = function(kind, ...)
+    local f = had(kind, ...)
+    if kind == "AuraContainer" then
+      f.AddAuraSlot = function(_, _, filter, opts) f.filter, f.opts = filter, opts; opts.initializeFrame(__stub()) end
+      f.SetUnit = function(_, u) f.unit = u end
+      made[#made + 1] = f
+    end
+    return f
+  end
+  __P.combat = true; As:BuildPopups()
+  eq(#made, 0, "never made in combat")
+  __P.combat = false; __fire("PLAYER_REGEN_ENABLED")
+  eq(#made, 1); eq(made[1].filter, "HELPFUL"); eq(made[1].unit, "player")
+  eq(made[1].opts.candidateFilters.includeSpellIDs[29166], 1)
+  As:BuildPopups(); eq(#made, 1, "made once")
+  SlashCmdList.REQUIEMLEDGER("inn test")
+  assert(NemuxPopupTest:IsShown())
+  __advance(6); __runTimers()
+  CreateFrame, UnitClass = had, hadClass
 end)
 
 test("orders: back from a battleground, hello again to get missed requests; shouts are our own frame", function()

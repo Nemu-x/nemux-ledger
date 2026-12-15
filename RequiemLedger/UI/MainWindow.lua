@@ -1674,15 +1674,15 @@ local function assignTip(d)
       GameTooltip:AddLine("Macro: casts " .. k.name .. " on them with one key, no targeting (/click " .. k.button .. ").", m[1], m[2], m[3], true)
       if k.tell then
         GameTooltip:AddLine("It also whispers them \"" .. k.tell .. "\"; their Nemux Ledger shows who gave it.", inf[1], inf[2], inf[3], true)
-      else
-        GameTooltip:AddLine("When they ask, a big alert counts down to NOW with a sound.", inf[1], inf[2], inf[3], true)
       end
+      GameTooltip:AddLine(k.trigger and "When they ask, a big alert counts down to NOW with a sound."
+        or "When they ask, a big alert says NOW with a sound.", inf[1], inf[2], inf[3], true)
     elseif d.role == "any" then
       GameTooltip:AddLine("For dungeons and anyone: casts on your friendly target (or you) and says it in group chat.", m[1], m[2], m[3], true)
       GameTooltip:AddLine("Make it in a raid for raid chat, in a party for party chat.", inf[1], inf[2], inf[3], true)
     elseif d.role == "get" then
-      GameTooltip:AddLine("Ask now: tells " .. RL.Guild.Short(d.giver) .. " to cast it now (or when your "
-        .. (k.trigger and k.trigger.name or "buff") .. " ends).", m[1], m[2], m[3], true)
+      GameTooltip:AddLine("Ask now: tells " .. RL.Guild.Short(d.giver) .. " to cast it now"
+        .. (k.trigger and (" (or when your " .. k.trigger.name .. " ends)") or "") .. ".", m[1], m[2], m[3], true)
       GameTooltip:AddLine("Macro: " .. As:MacroBody(d.kind, "get"):gsub("\n", "  ;  "), m[1], m[2], m[3], true)
     end
     GameTooltip:Show()

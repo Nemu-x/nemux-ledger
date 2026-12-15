@@ -32,7 +32,7 @@ It is useful on its own and gets better with every guild mate who installs it. E
 - **Guild first kills and speed records**, announced in chat.
 - **Attendance:** raid nights per guild member over the last 30, 60 or 90 days.
 - **Ready check:** members with Nemux Ledger report their food, flask, elixir, weapon buff and potions when a ready check starts.
-- **Buff assignments:** priests give Power Infusion, druids give Innervate. The mage asks with one macro, which can cast Arcane Power in the same press. The priest gets a countdown to **NOW** with a sound, and casts on the right player with one key, without targeting.
+- **Buff assignments:** priests give Power Infusion, druids give Innervate. The mage asks with one macro, which can cast Arcane Power in the same press. The priest gets a countdown to **NOW** with a sound, and casts on the right player with one key, without targeting. A healer asks their druid for Innervate the same way, without the countdown.
 
 **Guild**
 - The roster with level, zone and rank.

@@ -1,3 +1,17 @@
+# Nemux Ledger 0.10.1
+
+**Innervate, asked for like Power Infusion**
+- When a druid assigns you Innervate (or a priest Power Infusion), a card appears on your screen. Click it and the macro that asks for the buff is on your cursor. It is still in Raids → **Assign** too.
+- The macro whispers your druid, in combat too, and their screen says NOW right away. There is nothing to wait for, unlike Arcane Power.
+- In combat the game hides who whispered and what, so any whisper could set off the alert. Now the macro sends two whispers in one press and only such a pair counts: a single whisper from anyone does nothing. Both players need this version; your macro updates itself when you log in.
+- The druid gets one NOW per request. Before, the whisper and the addon message could each set it off.
+- **YOU GET INNERVATED**: a big popup with the time left while Innervate is on you. The game itself draws it from the buff, so it needs no whisper and any druid will do, with or without the addon. It is meant to show in combat too; tell us if it does not. `/rq inn test` shows what it looks like.
+- If another druid or priest takes over, your macro now whispers the new one. In combat it changes after the fight.
+
+**Recipe tracker**
+- Each tracked recipe now has its own reagents under it, instead of one mixed list. A reagent two recipes share is counted for the first one first. A recipe with everything in your bags says "ready".
+- Right-click a recipe to untrack it, left-click for one more, shift-right-click for one less. The tracker shows a short reminder at the bottom.
+
 # Nemux Ledger 0.10.0
 
 **Spell watch**

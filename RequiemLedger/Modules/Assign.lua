@@ -10,6 +10,7 @@
 -- The game may block addon messages during boss fights. Then the request goes
 -- as a plain whisper ("[Nemux] Power Infusion please now"), which the giver
 -- sees in chat and their Nemux Ledger also reads when the game allows it.
+-- The asker's macro whispers by itself, twice: see OnWhisper.
 -- One message per request: the countdown runs on the giver's side.
 
 local _, RL = ...
@@ -28,6 +29,8 @@ As.KINDS = {
   inn = { key = "inn", spell = 29166, name = "Innervate", class = "DRUID", button = "NemuxInnervate", macro = "NL Innervate", word = "Innervate",
     -- The giver's macro whispers this to the assigned player; their addon shows a toast.
     tell = "Innervate on you!",
+    -- Big text on the receiver's screen while the buff is on them.
+    popup = "YOU GET INNERVATED",
     -- A second macro for any situation (dungeons, randoms): target or self, told in group chat.
     any = "NL Innervate Any" },
 }
@@ -302,11 +305,12 @@ end
 
 -- who: a roster name, or nil when the request came as a whisper the game hides
 -- (in combat); then hidden is the sender as the game gives it, shown untouched.
-function As:Alert(kind, who, delay, hidden)
+-- quiet: "NOW" was already called for this request, only fill in the name.
+function As:Alert(kind, who, delay, hidden, quiet)
   if not frame then buildFrame() end
   local T = RL.Theme
   local k = As.KINDS[kind]
-  As.alert = { kind = kind, who = who, at = GetTime() + delay, fired = false, hidden = who == nil }
+  As.alert = { kind = kind, who = who, at = GetTime() + delay, fired = quiet or false, hidden = who == nil }
   local icon = Compat.SpellIcon(k.spell)
   if icon then frame.icon.tex:SetTexture(icon) end
   if who then
@@ -366,6 +370,111 @@ function As:Toast(kind, who, hidden)
     hidden = hidden, text = who and "Your buff is up." or nil, color = "ok", secs = 4, sound = true })
 end
 
+-- The big popup while Innervate is on me. The game hides my buffs from addons in
+-- combat, so the GAME shows it: an AuraContainer slot (as in Watch) holding our
+-- icon and text. It follows the buff itself, whoever cast it, and not the whisper,
+-- which goes out even when the cast fails. Made once, out of combat.
+local NO_MANA = { WARRIOR = true, ROGUE = true }
+local popups, popupPending = {}, false -- [kind] = the container, or false when the client refused it
+
+local function stylePopup(parent, kind)
+  local T = RL.Theme
+  local k = As.KINDS[kind]
+  parent:SetSize(380, 44)
+  local art = parent:CreateTexture(nil, "ARTWORK")
+  art:SetSize(40, 40)
+  art:SetPoint("LEFT", 0, 0)
+  art:SetTexture(Compat.SpellIcon(k.spell))
+  art:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  local text = T.Text(parent, 26, "ok", T.TITLE_FONT)
+  text:SetPoint("LEFT", art, "RIGHT", 12, 0)
+  text:SetText(k.popup)
+  return art
+end
+
+local function popupPlace(f)
+  f:ClearAllPoints()
+  f:SetPoint("TOP", UIParent, "TOP", 0, -310) -- under the alert and the toasts
+end
+
+function As:BuildPopups()
+  if NO_MANA[myClass() or ""] then return end
+  if InCombatLockdown() then popupPending = true; return end
+  popupPending = false
+  for _, kind in ipairs(As.ORDER) do
+    local k = As.KINDS[kind]
+    if k.popup and popups[kind] == nil then
+      if C_AddOns and C_AddOns.LoadAddOn then pcall(C_AddOns.LoadAddOn, "Blizzard_AuraContainer") end
+      local area = CreateFrame("Frame", nil, UIParent)
+      area:SetSize(380, 44)
+      area:SetFrameStrata("HIGH")
+      popupPlace(area)
+      local box
+      local ok, err = pcall(function()
+        box = CreateFrame("AuraContainer", nil, area, "CustomAuraContainerTemplate")
+        box:SetAllPoints(area)
+        pcall(box.EnableMouse, box, false)
+        box:AddAuraSlot("POPUP", "HELPFUL", { -- from anyone, not only |PLAYER
+          sortMethod = 0, sortDirection = 0,
+          candidateFilters = { includeSpellIDs = { [k.spell] = 1 } },
+          initializeFrame = function(button)
+            button:EnableMouse(false)
+            button:ClearAllPoints()
+            button:SetPoint("CENTER", area, "CENTER", 0, 0)
+            local art = stylePopup(button, kind)
+            pcall(function() -- seconds left, on the icon
+              local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+              cd:SetAllPoints(art)
+              cd:SetReverse(true)
+              cd:SetDrawBling(false)
+              cd:SetHideCountdownNumbers(false)
+              button:SetDurationCooldown(cd)
+            end)
+          end,
+        })
+        box:SetUnit("player")
+        box:SetShown(true)
+        box:SetEnabled(true)
+      end)
+      if not ok then
+        if box then pcall(box.Hide, box) end
+        RL:Debug("popup %s: the client refused it: %s", kind, tostring(err))
+      end
+      popups[kind] = ok and box or false
+    end
+  end
+end
+
+-- No popup on this client: the giver's whisper shows the text instead.
+local function popupFallback(kind)
+  if popups[kind] == false then RL.Notify.Shout(As.KINDS[kind].popup, "ok") end
+end
+
+-- /rq inn test: what the popup looks like, for 5 seconds.
+local preview
+function As:TestPopup(kind)
+  if not preview then
+    preview = CreateFrame("Frame", "NemuxPopupTest", UIParent)
+    preview:SetFrameStrata("HIGH")
+    stylePopup(preview, kind)
+    popupPlace(preview)
+  end
+  preview:Show()
+  C_Timer.After(5, function() preview:Hide() end)
+  RL:Print("This is how you see %s on you%s.", As.KINDS[kind].name,
+    popups[kind] == false and " (this client can't draw it in combat: you get it from the druid's whisper)" or "")
+end
+
+-- Someone now gives me a buff: a card that puts the "ask" macro on my cursor.
+function As:OfferMacro(kind, who)
+  local k = As.KINDS[kind]
+  local row = RL.Guild.byName[who]
+  return RL.Notify.Toast({ key = "assignmacro-" .. kind, icon = Compat.SpellIcon(k.spell), color = "ok", secs = 15, sound = true,
+    title = RL.Theme.ClassColored(RL.Guild.Short(who), row and row.classFile) .. RL.Theme.Color(" gives you ", "muted") .. k.name,
+    text = "Click: get the macro to ask for it.",
+    onClick = function() As:MakeMacro(kind, "get") end })
+end
+
 -- A request reached me (addon message or whisper). Only from the player I give it to.
 function As:OnRequest(who, kind, delay, via)
   RL:Debug("PI got: %s from %s, delay %d, via %s", kind, tostring(who), delay, via or "?")
@@ -381,7 +490,9 @@ function As:OnRequest(who, kind, delay, via)
     RL:Debug("PI got: duplicate, ignored")
     return false
   end
-  self:Alert(kind, who, delay)
+  -- No trigger to wait out (Innervate): the hidden whisper already called NOW.
+  local quiet = a ~= nil and a.kind == kind and a.hidden and a.fired and delay == 0
+  self:Alert(kind, who, delay, nil, quiet)
   return true
 end
 
@@ -410,7 +521,14 @@ function As.OnMessage(who, sender, channel, msg)
         local k = As.KINDS[kind]
         RL:Print("%s gives you %s. Ask for it with /rq %s%s, or make a macro in Raids > Assign.", G.Short(who), k.name, kind,
           k.trigger and k.trigger.class == myClass() and (" (or /rq " .. kind .. " ap right after " .. k.trigger.name .. ")") or "")
+        As:OfferMacro(kind, who)
       end
+    end
+    -- My "ask" macro whispers the giver by name: keep it on the right one.
+    for _, kind in ipairs(As.ORDER) do
+      local before = old and type(old.list) == "table" and old.list[kind]
+      local was, is = before and G:IsMe(before) or false, list[kind] and G:IsMe(list[kind]) or false
+      if was ~= is then As:RefreshMacro(kind, "get") end
     end
     RL:Fire("RL_ASSIGN_UPDATED")
     return version
@@ -456,22 +574,32 @@ local function maybeFrom(name, sender, guid)
   return nil
 end
 
+-- A hidden whisper says only that it came, and when. So the asker's macro sends
+-- two in one press: a pair this close together is a request, a single one is
+-- just someone writing to me.
+local PAIR_SECS = 0.5
+local lastHidden
+
 function As:OnWhisper(text, sender, guid)
   if not (str(text) and str(sender)) then
-    -- The asker's macro whispers me, so a hidden whisper counts as a request,
-    -- but only when the player I give it to is in my group, not on a
-    -- battleground, and not from someone the game lets me tell apart.
+    -- A request also needs the player I give it to in my group, no
+    -- battleground, and no sign that the whisper is from someone else.
     local kind = myKind()
     RL:Debug("PI whisper: hidden by the game (text secret %s, sender secret %s, guid secret %s), giving %s, in group %s",
       tostring(Compat.IsSecret(text)), tostring(Compat.IsSecret(sender)), tostring(Compat.IsSecret(guid)),
       tostring(kind), tostring(IsInGroup()))
     if not IsInGroup() or inPvP() then return end
     if not kind then
-      -- Someone gives me a buff that comes with a whisper (Innervate): show it.
+      -- Someone gives me a buff that comes with a whisper (Innervate): show it
+      -- only if it is surely them. Otherwise the popup on the buff itself will do.
       for _, kk in ipairs(As.ORDER) do
         if As.KINDS[kk].tell then
           for _, g in ipairs(self:Givers(kk)) do
-            if groupUnit(g.who) and maybeFrom(g.who, sender, guid) ~= false then self:Toast(kk, nil, text); return end
+            if groupUnit(g.who) and maybeFrom(g.who, sender, guid) then
+              self:Toast(kk, nil, text)
+              popupFallback(kk)
+              return
+            end
           end
         end
       end
@@ -480,8 +608,14 @@ function As:OnWhisper(text, sender, guid)
     local mine = RL.charDB.assign[kind]
     if not groupUnit(mine) then RL:Debug("PI whisper: %s is not in my group, ignored", tostring(mine)); return end
     if maybeFrom(mine, sender, guid) == false then RL:Debug("PI whisper: not from %s, ignored", tostring(mine)); return end
+    local now = GetTime()
+    local paired = lastHidden and now - lastHidden <= PAIR_SECS
+    lastHidden = not paired and now or nil
+    if not paired then RL:Debug("PI whisper: a single one, not a request (yet)"); return end
     local a = As.alert
-    if a and a.kind == kind and not a.fired then return end -- one is already counting down
+    -- One is already counting down; with nothing to wait out (Innervate) it says
+    -- NOW at once, and the same request may come twice (whisper + addon message).
+    if a and a.kind == kind and (not a.fired or waitFor(kind) == 0) then return end
     self:Alert(kind, nil, waitFor(kind), sender)
     return
   end
@@ -495,7 +629,7 @@ function As:OnWhisper(text, sender, guid)
   -- The giver's macro: "Innervate on you!"
   for _, kk in ipairs(As.ORDER) do
     local tell = As.KINDS[kk].tell
-    if tell and plain:lower() == tell:lower() then self:Toast(kk, who); return end
+    if tell and plain:lower() == tell:lower() then self:Toast(kk, who); popupFallback(kk); return end
   end
   -- The asker's macro: just the word ("PI"), whispered as they cast their trigger.
   local kind = myKind()
@@ -582,7 +716,9 @@ function As:MacroBody(kind, role)
   -- in combat (an addon's whisper is blocked there). Full name: Forever names
   -- have a surname.
   local giver = self:Givers(kind)[1]
-  local w = giver and ("\n/w " .. RL.Guild.Short(giver.who) .. " " .. k.word) or ""
+  -- Two whispers: in combat the giver's addon can't read them, the pair is the sign.
+  local to = giver and ("\n/w " .. RL.Guild.Short(giver.who) .. " ")
+  local w = to and (to .. k.word .. to .. k.name .. " please") or ""
   local tr = k.trigger
   if tr and tr.class == myClass() then
     local tn = Compat.SpellName and Compat.SpellName(tr.spell)
@@ -599,9 +735,12 @@ local function macroName(kind, role)
   return "NL Ask " .. (kind == "pi" and "PI" or k.name)
 end
 
--- Rewrite a macro I already have (its whisper names the assigned player).
+-- Rewrite a macro I already have (its whisper names the other player).
+-- Macros can't change in combat: then it waits for the end of the fight.
+local stale = {}
 function As:RefreshMacro(kind, role)
-  if InCombatLockdown() or not (GetMacroIndexByName and EditMacro) then return end
+  if not (GetMacroIndexByName and EditMacro) then return end
+  if InCombatLockdown() then stale[role .. ":" .. kind] = { kind, role }; return end
   local name = macroName(kind, role)
   local ok, idx = pcall(GetMacroIndexByName, name)
   if ok and type(idx) == "number" and idx > 0 then pcall(EditMacro, idx, name, nil, self:MacroBody(kind, role)) end
@@ -686,13 +825,28 @@ function As:Init()
 end
 
 function As:OnLogin()
-  C_Timer.After(5, function() As:UpdateButtons() end)
+  C_Timer.After(5, function() 
+    As:UpdateButtons()
+    As:BuildPopups()
+    -- Macros made by an older version whisper once: bring them up to date.
+    for _, kind in ipairs(As.ORDER) do
+      if #As:Givers(kind) > 0 then As:RefreshMacro(kind, "get") end
+    end
+  end)
 end
 
 RL:On("RL_HELLO_SENT", function() C_Timer.After(12, function() As:Share("GUILD") end) end)
 RL:On("RL_PEER_HELLO", function(sender) As:Share("WHISPER", sender) end)
 RL:On("GROUP_ROSTER_UPDATE", function() As:UpdateButtons() end)
-RL:On("PLAYER_REGEN_ENABLED", function() if pending then As:UpdateButtons() end end)
+RL:On("PLAYER_REGEN_ENABLED", function()
+  if pending then As:UpdateButtons() end
+  if popupPending then As:BuildPopups() end
+  if next(stale) then
+    local list = stale
+    stale = {}
+    for _, e in pairs(list) do As:RefreshMacro(e[1], e[2]) end
+  end
+end)
 RL:On("CHAT_MSG_WHISPER", function(text, sender, ...) As:OnWhisper(text, sender, (select(10, ...))) end)
 RL:On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
   local a = As.alert

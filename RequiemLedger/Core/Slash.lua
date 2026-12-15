@@ -26,7 +26,7 @@ local HELP = {
   "/rq boards — leaderboards, the guild chronicle and recent guild deaths",
   "/rq raids — raid history, attendance and the last ready check",
   "/rq assign pi|inn <name>|target|off — you give Power Infusion / Innervate to that guild mate",
-  "/rq pi [ap|seconds] — ask your priest for Power Infusion (ap: right after Arcane Power); /rq inn — Innervate",
+  "/rq pi [ap|seconds] — ask your priest for Power Infusion (ap: right after Arcane Power); /rq inn — Innervate (/rq inn test: see its popup)",
   "/rq price auto|auctionator|tsm — where recipe prices come from",
   "/rq week — weekly guild report to copy into Discord",
   "/rq loot [player or item] — the loot log (from Gargul / RCLootCouncil); /rq loot players or raids to group it",
@@ -167,6 +167,8 @@ SlashCmdList.REQUIEMLEDGER = function(msg)
       if name then RL.Assign:Set(kind, name)
       else RL:Print("No guild member \"%s\". Use a name from the guild roster, or target them and type: /rq assign %s target", who, kind) end
     end
+  elseif (cmd == "inn" or cmd == "innervate") and rest == "test" then
+    RL.Assign:TestPopup("inn")
   elseif cmd == "pi" or cmd == "inn" or cmd == "innervate" then
     RL.Assign:Request(cmd == "pi" and "pi" or "inn", rest ~= "" and rest or nil)
   elseif cmd == "price" or cmd == "prices" then
